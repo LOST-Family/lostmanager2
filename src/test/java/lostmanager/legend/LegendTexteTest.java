@@ -45,6 +45,18 @@ class LegendTexteTest {
 	}
 
 	@Test
+	void perfectDayMitBonusInKlammerUndFusszeile() {
+		String s = String.join("\n", LegendTexte.perfectDay(List.of(new PdZeile("A", 70, 52, false, 20),
+				new PdZeile("B", 30, 24, true, 0)), LocalDate.of(2026, 12, 1), false, false,
+				LegendRegeln.Bonus.aus("", "").text()));
+		assertTrue(s.contains("> 🥇 **A** – 70 (+52, davon +20 Bonus)\n"), s);
+		assertTrue(s.contains("> 🥈 **B** – 30 (+24*)\n"), s);
+		assertTrue(s.contains("-# Gesamtpunkte inklusive gestern, in der Klammer die Punkte von gestern samt Bonus. "
+				+ "Nur Legend 1, Angriffspokale ÷ 10, abgerundet, dazu je Tag der Bonus der höchsten erreichten Stufe: "
+				+ "ab 240 +2 · ab 260 +4 · ab 280 +7 · ab 300 +12 · ab 320 +20.\n"), s);
+	}
+
+	@Test
 	void langeListenWerdenGeteiltNichtGekappt() {
 		List<PdZeile> z = new ArrayList<>();
 		for (int i = 0; i < 80; i++) {

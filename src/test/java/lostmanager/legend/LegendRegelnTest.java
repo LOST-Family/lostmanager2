@@ -24,6 +24,41 @@ class LegendRegelnTest {
 	}
 
 	@Test
+	void bonusStufenAbSeasonZweiOhneAchtAngriffe() {
+		LegendRegeln.Bonus b = LegendRegeln.Bonus.aus("", "");
+		LocalDate s1 = LocalDate.of(2026, 11, 29), s2 = LocalDate.of(2026, 11, 30);
+		// Season 1 bleibt ohne Bonus, auch der letzte Tag.
+		assertFalse(b.gilt(s1));
+		assertEquals(0, b.punkte(s1, 320));
+		// Höchste erreichte Stufe, nicht kumulativ.
+		assertTrue(b.gilt(s2));
+		assertEquals(0, b.punkte(s2, 239));
+		assertEquals(2, b.punkte(s2, 240));
+		assertEquals(4, b.punkte(s2, 260));
+		assertEquals(7, b.punkte(s2, 299));
+		assertEquals(12, b.punkte(s2, 300));
+		assertEquals(20, b.punkte(s2, 320));
+		assertEquals(20, b.punkte(s2, 335));
+		assertEquals(0, b.punkte(s2, 0));
+		assertEquals("ab 240 +2 · ab 260 +4 · ab 280 +7 · ab 300 +12 · ab 320 +20", b.text());
+	}
+
+	@Test
+	void bonusStufenAusDerKonfiguration() {
+		LocalDate s2 = LocalDate.of(2026, 11, 30);
+		LegendRegeln.Bonus b = LegendRegeln.Bonus.aus("250=3; 300:+10, quatsch, 320=", "2026-12-01");
+		assertEquals(Map.of(250, 3, 300, 10), b.stufen());
+		assertEquals(0, b.punkte(s2, 320)); // erst ab 01.12.
+		assertEquals(10, b.punkte(s2.plusDays(1), 320));
+		assertEquals(3, b.punkte(s2.plusDays(1), 299));
+		LegendRegeln.Bonus aus = LegendRegeln.Bonus.aus("aus", "");
+		assertFalse(aus.gilt(s2));
+		assertEquals(0, aus.punkte(s2, 320));
+		// Unlesbares Datum: Standard (Season 2)
+		assertEquals(LocalDate.of(2026, 11, 30), LegendRegeln.Bonus.aus("", "morgen").ab());
+	}
+
+	@Test
 	void legendTagWechseltUmFuenfUhrUtc() {
 		assertEquals(LocalDate.of(2026, 11, 16), LegendRegeln.legendTag(Instant.parse("2026-11-17T04:59:59Z")));
 		assertEquals(LocalDate.of(2026, 11, 17), LegendRegeln.legendTag(Instant.parse("2026-11-17T05:00:00Z")));

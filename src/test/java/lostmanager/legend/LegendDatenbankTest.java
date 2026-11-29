@@ -162,6 +162,34 @@ class LegendDatenbankTest {
 	}
 
 	@Test
+	void perfectDayBonusErstAbSeasonZwei() {
+		long s2 = 1796014800L; // 30.11.2026 05:00 UTC
+		LocalDate d29 = LocalDate.of(2026, 11, 29), d30 = LocalDate.of(2026, 11, 30), d01 = LocalDate.of(2026, 12, 1);
+		LegendRegeln.Bonus bonus = LegendRegeln.Bonus.aus("", "");
+		DBUtil.executeUpdate("INSERT INTO players (coc_tag, discord_id, name) VALUES ('#A', '1', 'Anna'), ('#B', '2', 'Bert')");
+		// Season 1, letzter Tag: kein Bonus, auch mit 320.
+		LegendWertung.buchen("#A", "Anna", LegendRegeln.LIGA_1, SAISON, Map.of(d29, 320), 8, 0, false);
+		assertEquals(List.of(new LegendTexte.PdZeile("Anna", 32, 32, false)),
+				LegendWertung.perfectDayRangliste(SAISON, d29, "", bonus));
+		// Season 2: Anna 320 (32+20) und 241 (24+2), Bert 300 mit nur 7 gezählten
+		// Angriffen (30+12 – keine 8-Angriffe-Bedingung) und 239 (23, kein Bonus).
+		LegendWertung.buchen("#A", "Anna", LegendRegeln.LIGA_1, s2, Map.of(d30, 320), 8, 0, false);
+		LegendWertung.buchen("#A", "Anna", LegendRegeln.LIGA_1, s2, Map.of(d01, 241), 8, 0, false);
+		LegendWertung.buchen("#B", "Bert", LegendRegeln.LIGA_1, s2, Map.of(d30, 300), 7, 0, false);
+		LegendWertung.buchen("#B", "Bert", LegendRegeln.LIGA_1, s2, Map.of(d01, 239), 8, 0, false);
+		List<LegendTexte.PdZeile> z = LegendWertung.perfectDayRangliste(s2, d30, "", bonus);
+		assertEquals(List.of(new LegendTexte.PdZeile("Anna", 52, 52, false, 20),
+				new LegendTexte.PdZeile("Bert", 42, 42, false, 12)), z);
+		z = LegendWertung.perfectDayRangliste(s2, d01, "", bonus);
+		assertEquals(List.of(new LegendTexte.PdZeile("Anna", 78, 26, false, 2),
+				new LegendTexte.PdZeile("Bert", 65, 23, false, 0)), z);
+		// Ohne Bonus (PERFECTDAY_BONUS_STUFEN=aus) wie bisher.
+		z = LegendWertung.perfectDayRangliste(s2, d01, "", LegendRegeln.Bonus.aus("aus", ""));
+		assertEquals(List.of(new LegendTexte.PdZeile("Anna", 56, 24, false),
+				new LegendTexte.PdZeile("Bert", 53, 23, false)), z);
+	}
+
+	@Test
 	void trophyHuntMitVormonatssperreAlsPerson() {
 		YearMonth nov = YearMonth.of(2026, 11);
 		DBUtil.executeUpdate("INSERT INTO players (coc_tag, discord_id, name) VALUES ('#ALT2', '111', 'Alt Zweitaccount')");

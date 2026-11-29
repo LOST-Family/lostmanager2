@@ -71,6 +71,86 @@ public final class LegendRegeln {
 		return Math.max(0, angriffspokale) / 10;
 	}
 
+	// ------------------------------------------------------------------
+	// Perfect Day: Bonus-Stufen (ab Season 2, Stefan 29.11.2026)
+	// ------------------------------------------------------------------
+
+	/** Stufen, wie Stefan sie am 29.11.2026 vorgeschlagen hat: Mindestpokale=Bonus. */
+	public static final String BONUS_STUFEN_STANDARD = "240=2,260=4,280=7,300=12,320=20";
+
+	/** Erster Legend-Tag mit Bonus: Beginn von Season 2 (30.11.2026 05:00 UTC), nicht rückwirkend. */
+	public static final LocalDate BONUS_AB_STANDARD = LocalDate.of(2026, 11, 30);
+
+	/**
+	 * Der Tagesbonus von Perfect Day: je Legend-Tag einmal die höchste erreichte
+	 * Stufe, nicht kumulativ, für jeden Legend-Tag – ausdrücklich ohne Bedingung an
+	 * die Zahl der Angriffe (Stefan 29.11.2026, Nachricht 1576730406831788063).
+	 *
+	 * @param stufen Mindest-Angriffspokale → Bonuspunkte (leer = kein Bonus)
+	 * @param ab     erster Legend-Tag, an dem es den Bonus gibt
+	 */
+	public record Bonus(java.util.NavigableMap<Integer, Integer> stufen, LocalDate ab) {
+
+		public static final Bonus KEINER = new Bonus(new java.util.TreeMap<>(), LocalDate.MAX);
+
+		/**
+		 * Aus der Konfiguration (PERFECTDAY_BONUS_STUFEN, PERFECTDAY_BONUS_AB).
+		 * Stufen leer = Standard, „aus“/„keine“ = kein Bonus; sonst
+		 * {@code 240=2,260=4,…}. Unlesbare Teile werden übersprungen (und gemeldet),
+		 * damit ein Tippfehler nicht die ganze Wertung umwirft.
+		 */
+		public static Bonus aus(String stufenKonfig, String abKonfig) {
+			String k = stufenKonfig == null || stufenKonfig.isBlank() ? BONUS_STUFEN_STANDARD : stufenKonfig.trim();
+			java.util.TreeMap<Integer, Integer> stufen = new java.util.TreeMap<>();
+			if (!k.equalsIgnoreCase("aus") && !k.equalsIgnoreCase("keine")) {
+				for (String teil : k.split("[,;]")) {
+					String[] kv = teil.split("[=:]", 2);
+					try {
+						int min = Integer.parseInt(kv[0].trim());
+						int punkte = Integer.parseInt(kv[1].trim().replace("+", ""));
+						if (min > 0 && punkte > 0) {
+							stufen.put(min, punkte);
+						}
+					} catch (RuntimeException e) {
+						if (!teil.isBlank()) {
+							System.err.println("Perfect Day: Bonus-Stufe „" + teil.trim() + "“ nicht lesbar, übersprungen");
+						}
+					}
+				}
+			}
+			LocalDate ab = BONUS_AB_STANDARD;
+			if (abKonfig != null && !abKonfig.isBlank()) {
+				try {
+					ab = LocalDate.parse(abKonfig.trim());
+				} catch (RuntimeException e) {
+					System.err.println("Perfect Day: PERFECTDAY_BONUS_AB „" + abKonfig + "“ nicht lesbar, nehme " + ab);
+				}
+			}
+			return new Bonus(stufen, ab);
+		}
+
+		/** Ob es an diesem Legend-Tag überhaupt einen Bonus geben kann. */
+		public boolean gilt(LocalDate tag) {
+			return !stufen.isEmpty() && !tag.isBefore(ab);
+		}
+
+		/** Bonuspunkte eines Legend-Tages: die höchste erreichte Stufe, sonst 0. */
+		public int punkte(LocalDate tag, int angriffspokale) {
+			if (!gilt(tag)) {
+				return 0;
+			}
+			Map.Entry<Integer, Integer> e = stufen.floorEntry(angriffspokale);
+			return e == null ? 0 : e.getValue();
+		}
+
+		/** Für die Fußzeile: {@code ab 240 +2 · ab 260 +4 · …}. */
+		public String text() {
+			List<String> teile = new ArrayList<>();
+			stufen.forEach((min, p) -> teile.add("ab " + min + " +" + p));
+			return String.join(" · ", teile);
+		}
+	}
+
 	/** Beginn der Trophy-Hunt-Woche eines Monats: dritter Montag, 05:00 UTC. */
 	public static Instant huntStart(YearMonth monat) {
 		LocalDate dritterMontag = monat.atDay(1).with(TemporalAdjusters.dayOfWeekInMonth(3, DayOfWeek.MONDAY));

@@ -22,7 +22,11 @@ public final class LegendTexte {
 	}
 
 	/** Eine Zeile der Perfect-Day-Rangliste. */
-	public record PdZeile(String name, int gesamt, int gestern, boolean gesternUnvollstaendig) {
+	public record PdZeile(String name, int gesamt, int gestern, boolean gesternUnvollstaendig, int bonusGestern) {
+		/** Ohne Bonus (Season 1). */
+		public PdZeile(String name, int gesamt, int gestern, boolean gesternUnvollstaendig) {
+			this(name, gesamt, gestern, gesternUnvollstaendig, 0);
+		}
 	}
 
 	/** Eine Zeile der Trophy-Hunt-Auswertung. */
@@ -54,6 +58,15 @@ public final class LegendTexte {
 	 */
 	public static List<String> perfectDay(List<PdZeile> zeilen, LocalDate stand, boolean endstand,
 			boolean ohneBelohnung) {
+		return perfectDay(zeilen, stand, endstand, ohneBelohnung, null);
+	}
+
+	/**
+	 * @param bonusStufen Stufen für die Fußzeile ({@link LegendRegeln.Bonus#text()}),
+	 *                    {@code null} = ohne Bonus (Season 1: Text wie bisher)
+	 */
+	public static List<String> perfectDay(List<PdZeile> zeilen, LocalDate stand, boolean endstand,
+			boolean ohneBelohnung, String bonusStufen) {
 		List<String> kopf = new ArrayList<>();
 		kopf.add("# 🏆 LOST Family · Perfect Day Battle 🏆");
 		kopf.add("-# " + (endstand ? "Endstand der Legend-Saison · " : "Punktestand ") + stand.format(DATUM));
@@ -66,14 +79,21 @@ public final class LegendTexte {
 		boolean stern = false;
 		for (int i = 0; i < zeilen.size(); i++) {
 			PdZeile z = zeilen.get(i);
-			String gestern = (z.gestern() >= 0 ? "+" : "") + z.gestern() + (z.gesternUnvollstaendig() ? "*" : "");
+			String gestern = (z.gestern() >= 0 ? "+" : "") + z.gestern() + (z.gesternUnvollstaendig() ? "*" : "")
+					+ (z.bonusGestern() > 0 ? ", davon +" + z.bonusGestern() + " Bonus" : "");
 			stern |= z.gesternUnvollstaendig();
 			liste.add("> " + rangZeichen(i + 1) + " **" + name(z.name()) + "** – " + z.gesamt() + " (" + gestern + ")");
 		}
 
 		List<String> fuss = new ArrayList<>();
-		fuss.add("-# Gesamtpunkte inklusive gestern, in der Klammer die Punkte von gestern. Nur Legend 1, "
-				+ "Angriffspokale ÷ 10, abgerundet.");
+		if (bonusStufen == null || bonusStufen.isBlank()) {
+			fuss.add("-# Gesamtpunkte inklusive gestern, in der Klammer die Punkte von gestern. Nur Legend 1, "
+					+ "Angriffspokale ÷ 10, abgerundet.");
+		} else {
+			fuss.add("-# Gesamtpunkte inklusive gestern, in der Klammer die Punkte von gestern samt Bonus. Nur Legend 1, "
+					+ "Angriffspokale ÷ 10, abgerundet, dazu je Tag der Bonus der höchsten erreichten Stufe: "
+					+ bonusStufen + ".");
+		}
 		fuss.add("-# Automatisch ermittelt (Näherung), bitte Screenshots der Tagesübersicht aufheben."
 				+ (stern ? " * = Tag nicht vollständig erfasst, fehlende Angriffe bitte per Screenshot melden." : ""));
 		fuss.add(TRENNER);

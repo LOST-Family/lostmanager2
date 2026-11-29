@@ -64,6 +64,8 @@ import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
  * Abgleich), TROPHYHUNT_ROLLE_AUSNAHMEN (Discord-IDs, die die Rolle nie
  * automatisch bekommen und sie beim Abgleich verlieren), PERFECTDAY_OHNE_BELOHNUNG, PERFECTDAY_AUSSCHLUSS (Tag=#A,#B;… nur
  * im Post dieses Tages weglassen, *=#C;… an jedem Tag), PERFECTDAY_ERSTER_TAG,
+ * PERFECTDAY_BONUS_STUFEN (240=2,260=4,…; „aus“ = kein Bonus), PERFECTDAY_BONUS_AB
+ * (erster Legend-Tag mit Bonus, Standard 2026-11-30),
  * TROPHYHUNT_ERSTER_MONAT, LEGEND_TROCKEN=1 (nichts posten, keine Rollen, nur
  * Journal), LEGEND_AUS=1.
  */
@@ -76,6 +78,8 @@ public final class LegendWertung {
 	static final String OHNE_BELOHNUNG = env("PERFECTDAY_OHNE_BELOHNUNG", "");
 	static final String AUSSCHLUSS = env("PERFECTDAY_AUSSCHLUSS", "");
 	static final LocalDate ERSTER_TAG = LocalDate.parse(env("PERFECTDAY_ERSTER_TAG", "2026-11-16"));
+	static final LegendRegeln.Bonus BONUS = LegendRegeln.Bonus.aus(env("PERFECTDAY_BONUS_STUFEN", ""),
+			env("PERFECTDAY_BONUS_AB", ""));
 	static final YearMonth ERSTER_HUNT = YearMonth.parse(env("TROPHYHUNT_ERSTER_MONAT", "2026-11"));
 	static final boolean TROCKEN = "1".equals(env("LEGEND_TROCKEN", ""));
 	static final boolean AUS = "1".equals(env("LEGEND_AUS", ""));
@@ -852,7 +856,9 @@ public final class LegendWertung {
 		boolean endstand = aktuelle != null && aktuelle > saison;
 		LocalDate start = LegendRegeln.legendTag(Instant.ofEpochSecond(saison));
 		boolean ohne = LegendRegeln.ohneBelohnung(start, start.plusDays(28), OHNE_BELOHNUNG);
-		List<String> texte = LegendTexte.perfectDay(zeilen, tag.plusDays(1), endstand, ohne);
+		// Fußzeile mit Bonus erst, wenn der gewertete Zeitraum der Saison Bonustage enthält.
+		String bonusText = BONUS.gilt(tag) ? BONUS.text() : null;
+		List<String> texte = LegendTexte.perfectDay(zeilen, tag.plusDays(1), endstand, ohne, bonusText);
 		posten("perfectday", schluessel, PD_KANAL, texte);
 	}
 
@@ -861,7 +867,13 @@ public final class LegendWertung {
 	}
 
 	static List<LegendTexte.PdZeile> perfectDayRangliste(long saison, LocalDate tag, String ausschluss) {
-		record Roh(String tag, String name, int gesamt, int gestern, int perfekt, int pokale, boolean unvoll) {
+		return perfectDayRangliste(saison, tag, ausschluss, BONUS);
+	}
+
+	static List<LegendTexte.PdZeile> perfectDayRangliste(long saison, LocalDate tag, String ausschluss,
+			LegendRegeln.Bonus bonus) {
+		record Roh(String tag, String name, int gesamt, int gestern, int perfekt, int pokale, boolean unvoll,
+				int bonusGestern) {
 		}
 		Map<String, Roh> roh = new LinkedHashMap<>();
 		String sql = "SELECT player_tag, (array_agg(name ORDER BY legend_tag DESC))[1], SUM(angriffspokale / 10), "
@@ -881,20 +893,50 @@ public final class LegendWertung {
 			try (ResultSet rs = ps.executeQuery()) {
 				while (rs.next()) {
 					roh.put(rs.getString(1), new Roh(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getInt(4),
-							rs.getInt(5), rs.getInt(6), rs.getBoolean(7)));
+							rs.getInt(5), rs.getInt(6), rs.getBoolean(7), 0));
 				}
 			}
 		} catch (SQLException e) {
 			System.err.println("Perfect Day: Rangliste nicht lesbar: " + e.getMessage());
 			return List.of();
 		}
+		// Tagesbonus (ab Season 2, Stefan 29.11.2026): je Legend-Tag die höchste
+		// erreichte Stufe, ohne Bedingung an die Angriffe. Tage vor bonus.ab()
+		// werden gar nicht erst gelesen – Season 1 bleibt Zahl für Zahl, wie sie war.
+		if (bonus.gilt(tag)) {
+			LocalDate von = bonus.ab().isAfter(ERSTER_TAG) ? bonus.ab() : ERSTER_TAG;
+			String bsql = "SELECT player_tag, legend_tag, angriffspokale FROM legend_tageswert "
+					+ "WHERE liga = ? AND saison = ? AND legend_tag <= ? AND legend_tag >= ?";
+			try (PreparedStatement ps = Connection.getConnection().prepareStatement(bsql)) {
+				ps.setString(1, LegendRegeln.LIGA_1);
+				ps.setLong(2, saison);
+				ps.setObject(3, tag);
+				ps.setObject(4, von);
+				try (ResultSet rs = ps.executeQuery()) {
+					while (rs.next()) {
+						Roh r = roh.get(rs.getString(1));
+						LocalDate t = rs.getObject(2, LocalDate.class);
+						int b = bonus.punkte(t, rs.getInt(3));
+						if (r == null || b == 0) {
+							continue;
+						}
+						boolean heute = t.equals(tag);
+						roh.put(r.tag(), new Roh(r.tag(), r.name(), r.gesamt() + b, r.gestern() + (heute ? b : 0),
+								r.perfekt(), r.pokale(), r.unvoll(), r.bonusGestern() + (heute ? b : 0)));
+					}
+				}
+			} catch (SQLException e) {
+				System.err.println("Perfect Day: Bonus nicht lesbar: " + e.getMessage());
+				return List.of();
+			}
+		}
 		// Korrekturen und Startstand (Punkte aus der Zeit vor dem Bot).
 		for (Map.Entry<String, Integer> k : korrekturen("perfectday", String.valueOf(saison)).entrySet()) {
 			Roh r = roh.get(k.getKey());
 			String name = r != null ? r.name() : korrekturName(k.getKey());
-			roh.put(k.getKey(), r == null ? new Roh(k.getKey(), name, k.getValue(), 0, 0, 0, false)
+			roh.put(k.getKey(), r == null ? new Roh(k.getKey(), name, k.getValue(), 0, 0, 0, false, 0)
 					: new Roh(r.tag(), r.name(), r.gesamt() + k.getValue(), r.gestern(), r.perfekt(), r.pokale(),
-							r.unvoll()));
+							r.unvoll(), r.bonusGestern()));
 		}
 		List<Roh> liste = new ArrayList<>();
 		java.util.Set<String> raus = LegendRegeln.ausgeschlossen(tag, ausschluss);
@@ -927,7 +969,7 @@ public final class LegendWertung {
 								: String.valueOf(a.name()).compareToIgnoreCase(String.valueOf(b.name())));
 		List<LegendTexte.PdZeile> zeilen = new ArrayList<>();
 		for (Roh r : liste) {
-			zeilen.add(new LegendTexte.PdZeile(r.name(), r.gesamt(), r.gestern(), r.unvoll()));
+			zeilen.add(new LegendTexte.PdZeile(r.name(), r.gesamt(), r.gestern(), r.unvoll(), r.bonusGestern()));
 		}
 		return zeilen;
 	}
