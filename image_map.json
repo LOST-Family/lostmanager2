@@ -13075,44 +13075,44 @@
     "icon": "/home-base/decorations/252.png",
     "index": 172
   },
-  "18000249": {
-    "name": "Stuck Sword (Dec. 2026)",
-    "icon": "/home-base/decorations/249.png",
-    "index": 173
-  },
   "18000251": {
     "name": "Super Dragon Skull (Dec. 2026)",
     "icon": "/home-base/decorations/251.png",
-    "index": 174
+    "index": 173
   },
   "18000240": {
     "name": "Ember Pot (Dec. 2026)",
     "icon": "/home-base/decorations/240.png",
-    "index": 175
+    "index": 174
   },
   "18000256": {
     "name": "Clash on Ice (Dec. 2026)",
     "icon": "/home-base/decorations/256.png",
-    "index": 176
+    "index": 175
   },
   "18000253": {
     "name": "Golden Pekka (Dec. 2026)",
     "icon": "/home-base/decorations/253.png",
-    "index": 177
+    "index": 176
   },
   "18000254": {
     "name": "Larrys Hoard (Dec. 2026)",
     "icon": "/home-base/decorations/254.png",
-    "index": 178
+    "index": 177
   },
   "18000255": {
     "name": "Collection Case (Dec. 2026)",
     "icon": "/home-base/decorations/255.png",
-    "index": 179
+    "index": 178
   },
   "18000241": {
     "name": "Shield Banner (Dec. 2026)",
     "icon": "/home-base/decorations/241.png",
+    "index": 179
+  },
+  "18000249": {
+    "name": "Stuck Sword (Dec. 2026)",
+    "icon": "/home-base/decorations/249.png",
     "index": 180
   },
   "8000015": {
@@ -13776,33 +13776,28 @@
     "index": 73
   },
   "60000097": {
-    "name": "Cosmic Portals Scenery (Oct. 2026, XL)",
-    "icon": "/home-base/sceneries/97.png",
-    "index": 74
-  },
-  "60000098": {
     "name": "Titan Foundry Scenery (Nov. 2026, XL)",
-    "icon": "/home-base/sceneries/98.png",
+    "icon": "/home-base/sceneries/97.png",
     "index": 75
   },
-  "60000099": {
+  "60000095": {
     "name": "Tarnished Titans War Scenery (Nov. 2026, XL)",
-    "icon": "/home-base/sceneries/99.png",
+    "icon": "/home-base/sceneries/95.png",
     "index": 76
   },
-  "60000100": {
+  "60000098": {
     "name": "Winter Hunt Scenery (Dec. 2026, XL)",
-    "icon": "/home-base/sceneries/100.png",
+    "icon": "/home-base/sceneries/98.png",
     "index": 77
   },
-  "60000101": {
+  "60000099": {
     "name": "Larry's Lair Scenery (Dec. 2026, XL)",
-    "icon": "/home-base/sceneries/101.png",
+    "icon": "/home-base/sceneries/99.png",
     "index": 78
   },
-  "60000102": {
+  "60000100": {
     "name": "Year of the Goat Scenery (Feb. 2027, XL)",
-    "icon": "/home-base/sceneries/102.png",
+    "icon": "/home-base/sceneries/100.png",
     "index": 79
   },
   "52000001": {
@@ -15250,39 +15245,39 @@
     "icon": "/home-base/skins/388.png",
     "index": 283
   },  
-  "52000338": {
-    "name": "Winter Warden (Dec. 2026)",
-    "icon": "/home-base/skins/338.png",
+  "52000372": {
+    "name": "Sour King (Dec. 2026) (F2P Store Event)",
+    "icon": "/home-base/skins/372.png",
     "index": 284
+  },
+  "52000389": {
+    "name": "Grouch Duke (Dec. 2026 GP)",
+    "icon": "/home-base/skins/389.png",
+    "index": 285
   },
   "52000371": {
     "name": "Wolf King (Dec. 2026)",
     "icon": "/home-base/skins/371.png",
-    "index": 285
-  },
-  "52000326": {
-    "name": "Dark Wood Queen (Dec. 2026)",
-    "icon": "/home-base/skins/326.png",
     "index": 286
-  },
-  "52000389": {
-    "name": "Grouch Duke (Dec. 2026)",
-    "icon": "/home-base/skins/389.png",
-    "index": 287
   },
   "52000358": {
     "name": "Jingle Prince (Dec. 2026)",
     "icon": "/home-base/skins/358.png",
-    "index": 288
+    "index": 287
   },
   "52000382": {
     "name": "Wild Champion (Dec. 2026)",
     "icon": "/home-base/skins/382.png",
+    "index": 288
+  },
+  "52000326": {
+    "name": "Dark Wood Queen (Dec. 2026)",
+    "icon": "/home-base/skins/326.png",
     "index": 289
   },
-  "52000372": {
-    "name": "Sour King (Dec. 2026)",
-    "icon": "/home-base/skins/372.png",
+  "52000338": {
+    "name": "Winter Warden (Dec. 2026)",
+    "icon": "/home-base/skins/338.png",
     "index": 290
   },
   "52000329": {
