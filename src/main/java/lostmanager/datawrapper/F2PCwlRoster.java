@@ -65,6 +65,24 @@ public class F2PCwlRoster {
 	 * Das Vorteam kommt aus der letzten Saison und ergibt das "aus T2" der Excel.
 	 */
 	public static void set(String season, String playerTag, int teamNo) {
+		Herkunft h = herkunft(season, playerTag);
+		DBUtil.executeUpdate(
+				"INSERT INTO f2pcwl_roster (season, player_tag, team_no, origin, home_clan_tag, prev_team_no) "
+						+ "VALUES (?, ?, ?, ?, ?, ?) "
+						+ "ON CONFLICT (season, player_tag) DO UPDATE SET team_no = EXCLUDED.team_no",
+				season, playerTag, teamNo, h.origin(), h.homeClanTag(), h.prevTeamNo());
+	}
+
+	/** Was beim Eintragen festgeschrieben wird: Herkunft, Heimatclan, Vorteam. */
+	public record Herkunft(String origin, String homeClanTag, Integer prevTeamNo) {
+	}
+
+	/**
+	 * Herkunft, Heimatclan und Vorteam eines Spielers, so wie sie beim Eintragen
+	 * gelten. Eine Stelle für {@link #set} (Vorschlag speichern) und das
+	 * Eintragen über die Website - beide müssen dieselbe Regel anwenden.
+	 */
+	public static Herkunft herkunft(String season, String playerTag) {
 		String homeClan = DBUtil.getValueFromSQL(
 				"SELECT cm.clan_tag FROM clan_members cm JOIN clans c ON c.tag = cm.clan_tag "
 						+ "WHERE cm.player_tag = ? LIMIT 1",
@@ -76,12 +94,7 @@ public class F2PCwlRoster {
 				"SELECT team_no FROM f2pcwl_player_season WHERE player_tag = ? AND season < ? "
 						+ "ORDER BY season DESC LIMIT 1",
 				Integer.class, playerTag, season);
-
-		DBUtil.executeUpdate(
-				"INSERT INTO f2pcwl_roster (season, player_tag, team_no, origin, home_clan_tag, prev_team_no) "
-						+ "VALUES (?, ?, ?, ?, ?, ?) "
-						+ "ON CONFLICT (season, player_tag) DO UPDATE SET team_no = EXCLUDED.team_no",
-				season, playerTag, teamNo, istMitglied ? ORIGIN_ANMELDUNG : ORIGIN_GAST, homeClan, prev);
+		return new Herkunft(istMitglied ? ORIGIN_ANMELDUNG : ORIGIN_GAST, homeClan, prev);
 	}
 
 	/** Verschiebt jemanden in ein anderes Team, ohne Herkunft und Vorteam anzufassen. */

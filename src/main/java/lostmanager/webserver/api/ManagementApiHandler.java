@@ -132,6 +132,12 @@ public class ManagementApiHandler implements HttpHandler {
 					response = handleRestart(json);
 					break;
 				default:
+					// Roster und F2P-CWL-Aufstellung (Website, seit 01.12.2026) – Logik und
+					// Rechteprüfung in lostmanager.verwaltung.Aufstellung.
+					if (lostmanager.verwaltung.Aufstellung.kennt(subPath)) {
+						response = lostmanager.verwaltung.Aufstellung.ausfuehren(subPath, json);
+						break;
+					}
 					sendResponse(exchange, 404, new JSONObject().put("error", "Unknown endpoint").toString());
 					return;
 			}
