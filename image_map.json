@@ -13085,9 +13085,9 @@
     "icon": "/home-base/decorations/240.png",
     "index": 174
   },
-  "18000256": {
+  "18000257": {
     "name": "Clash on Ice (Dec. 2026)",
-    "icon": "/home-base/decorations/256.png",
+    "icon": "/home-base/decorations/257.png",
     "index": 175
   },
   "18000253": {
@@ -15216,7 +15216,7 @@
     "index": 277
   },
   "52000337": {
-    "name": "Grand Titan (Nov. 2026)",
+    "name": "Grand Titan (Nov. 2026 GP)",
     "icon": "/home-base/skins/337.png",
     "index": 278
   },
@@ -15245,9 +15245,9 @@
     "icon": "/home-base/skins/388.png",
     "index": 283
   },  
-  "52000372": {
+  "52000371": {
     "name": "Sour King (Dec. 2026) (F2P Store Event)",
-    "icon": "/home-base/skins/372.png",
+    "icon": "/home-base/skins/371.png",
     "index": 284
   },
   "52000389": {
@@ -15255,9 +15255,9 @@
     "icon": "/home-base/skins/389.png",
     "index": 285
   },
-  "52000371": {
+  "52000372": {
     "name": "Wolf King (Dec. 2026)",
-    "icon": "/home-base/skins/371.png",
+    "icon": "/home-base/skins/372.png",
     "index": 286
   },
   "52000358": {
