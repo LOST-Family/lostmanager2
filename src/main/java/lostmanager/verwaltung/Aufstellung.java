@@ -57,6 +57,11 @@ public final class Aufstellung {
 	static final Pattern TAG = Pattern.compile("#[0289PYLQGRJCUV]{3,12}");
 	static final Pattern SAISON = Pattern.compile("20[0-9]{2}-(0[1-9]|1[0-2])");
 	static final int GRUND_MAX = 300;
+	/**
+	 * Die Probe-Saison von {@code werkzeug/aufstellung-probe.py} und der Tests. Sie sortiert
+	 * ganz unten und ist von der Monatssperre in {@link #vorbei} ausgenommen.
+	 */
+	static final String PROBE_SAISON = "2000-01";
 
 	// ------------------------------------------------------------------
 	// Einstieg
@@ -378,7 +383,8 @@ public final class Aufstellung {
 		JSONArray saisonListe = new JSONArray();
 		for (String x : saisons) {
 			F2PCwlSeason sx = F2PCwlSeason.get(x);
-			saisonListe.put(new JSONObject().put("season", x).put("state", sx != null ? sx.getState() : JSONObject.NULL));
+			saisonListe.put(new JSONObject().put("season", x).put("state", sx == null ? JSONObject.NULL
+					: vorbei(x) ? F2PCwlSeason.STATE_ABGESCHLOSSEN : sx.getState()));
 		}
 
 		JSONArray teams = new JSONArray();
@@ -427,9 +433,9 @@ public final class Aufstellung {
 		}
 		return ok()
 				.put("season", season)
-				.put("state", s.getState())
+				.put("state", vorbei(season) ? F2PCwlSeason.STATE_ABGESCHLOSSEN : s.getState())
 				.put("trockenlauf", F2PCwlSeason.isDryRun(season))
-				.put("bearbeitbar", !F2PCwlSeason.STATE_ABGESCHLOSSEN.equals(s.getState()))
+				.put("bearbeitbar", !F2PCwlSeason.STATE_ABGESCHLOSSEN.equals(s.getState()) && !vorbei(season))
 				.put("saisons", saisonListe)
 				.put("teams", teams)
 				.put("spieler", spieler);
@@ -557,10 +563,27 @@ public final class Aufstellung {
 		if (s == null) {
 			throw new Abbruch("Saison " + season + " gibt es nicht.", 404);
 		}
-		if (F2PCwlSeason.STATE_ABGESCHLOSSEN.equals(s.getState())) {
+		if (F2PCwlSeason.STATE_ABGESCHLOSSEN.equals(s.getState()) || vorbei(season)) {
 			throw new Abbruch("Saison " + season + " ist abgeschlossen und bleibt, wie sie war.", 400);
 		}
 		return season;
+	}
+
+	/**
+	 * Liegt der Monat der Saison vor dem laufenden (UTC)? Dann gilt sie hier als abgeschlossen,
+	 * egal was in {@code f2pcwl_seasons.state} steht: Kein Code setzt den Zustand je auf
+	 * ABGESCHLOSSEN (am 02.12.2026 standen 2026-09 bis 2026-11 noch auf LAUFEND/ANMELDUNG
+	 * und waren über die Saison-Auswahl der Website bearbeitbar). An einer alten Aufstellung
+	 * hängen die Bilanz und das Vorteam der Folgesaison ({@link F2PCwlRoster#herkunft}).
+	 * Die CWL läuft immer innerhalb ihres Monats; wer danach wirklich korrigieren muss, nimmt
+	 * {@code /f2pcwl} oder {@code cwl-planung/aendere.py}.
+	 */
+	static boolean vorbei(String season) {
+		if (PROBE_SAISON.equals(season)) {
+			return false;
+		}
+		String jetzt = java.time.YearMonth.now(java.time.ZoneOffset.UTC).toString();
+		return season.compareTo(jetzt) < 0;
 	}
 
 	private static F2PCwlTeam team(int teamNo) {

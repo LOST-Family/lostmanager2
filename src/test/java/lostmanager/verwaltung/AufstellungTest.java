@@ -45,6 +45,8 @@ class AufstellungTest {
 	static final String R_ZU = "Testroster Website zu";
 	static final String SAISON = "2000-01";
 	static final String SAISON_ALT = "2000-02";
+	/** Vergangener Monat, dessen Zustand nie auf ABGESCHLOSSEN gesetzt wurde – wie echt 2026-09 bis -11. */
+	static final String SAISON_VORBEI = "2001-05";
 
 	/** Tabellen, die der Test selbst anlegt (und nur dann wieder löscht). */
 	static final List<String> ANGELEGT = new ArrayList<>();
@@ -127,7 +129,7 @@ class AufstellungTest {
 				+ "(?, ?, 14, false, false), (?, ?, 1, false, false), (?, ?, 1, true, false)", R1, CLAN, R2, CLAN, R_ZU,
 				CLAN);
 		DBUtil.executeUpdate("INSERT INTO f2pcwl_seasons (season, state, dry_run) VALUES (?, 'ANMELDUNG', true), "
-				+ "(?, 'ABGESCHLOSSEN', true)", SAISON, SAISON_ALT);
+				+ "(?, 'ABGESCHLOSSEN', true), (?, 'ANMELDUNG', false)", SAISON, SAISON_ALT, SAISON_VORBEI);
 		// Teams 91-93: weit weg von echten Teamnummern, falls die Tabelle schon Zeilen hat.
 		DBUtil.executeUpdate("INSERT INTO f2pcwl_teams (team_no, host_clan_tag, size_target, max_roster, min_th) "
 				+ "VALUES (91, ?, 15, 1, 16), (92, ?, 15, 17, 1), (93, ?, 15, 17, 1)", CLAN, CLAN_FREMD, CLAN_FREMD);
@@ -141,8 +143,11 @@ class AufstellungTest {
 	}
 
 	static void aufraeumen() {
-		DBUtil.executeUpdate("DELETE FROM f2pcwl_roster_geloescht WHERE season IN (?, ?)", SAISON, SAISON_ALT);
-		DBUtil.executeUpdate("DELETE FROM f2pcwl_seasons WHERE season IN (?, ?)", SAISON, SAISON_ALT);
+		DBUtil.executeUpdate("DELETE FROM f2pcwl_roster_geloescht WHERE season IN (?, ?, ?)", SAISON, SAISON_ALT,
+				SAISON_VORBEI);
+		DBUtil.executeUpdate("DELETE FROM f2pcwl_roster WHERE season = ?", SAISON_VORBEI);
+		DBUtil.executeUpdate("DELETE FROM f2pcwl_seasons WHERE season IN (?, ?, ?)", SAISON, SAISON_ALT,
+				SAISON_VORBEI);
 		DBUtil.executeUpdate("DELETE FROM f2pcwl_teams WHERE team_no IN (91, 92, 93)");
 		DBUtil.executeUpdate("DELETE FROM rosters WHERE name IN (?, ?, ?)", R1, R2, R_ZU);
 		DBUtil.executeUpdate("DELETE FROM clan_members WHERE clan_tag IN (?, ?)", CLAN, CLAN_FREMD);
@@ -357,6 +362,29 @@ class AufstellungTest {
 		status(409, doppelt);
 		assertTrue(doppelt.getString("error").contains("Team 92"));
 		assertEquals(92, team(SAISON, SP_A));
+	}
+
+	/** Ein vergangener Monat ist zu, auch wenn sein Zustand nie auf ABGESCHLOSSEN kam. */
+	@Test
+	void f2pVergangeneSaisonBleibt() {
+		DBUtil.executeUpdate(
+				"INSERT INTO f2pcwl_roster (season, player_tag, team_no, origin) VALUES (?, ?, 92, 'ANMELDUNG')",
+				SAISON_VORBEI, SP_A);
+		status(400, los(VIZE, "f2pcwl/hinzufuegen", "season", SAISON_VORBEI, "tag", SP_B, "team", 92));
+		status(400, los(VIZE, "f2pcwl/verschieben", "season", SAISON_VORBEI, "tag", SP_A, "von", 92, "nach", 93));
+		status(400, los(VIZE, "f2pcwl/entfernen", "season", SAISON_VORBEI, "tag", SP_A, "von", 92));
+		assertEquals(92, team(SAISON_VORBEI, SP_A));
+		assertNull(team(SAISON_VORBEI, SP_B));
+		JSONObject u = los(VIZE, "f2pcwl/uebersicht", "season", SAISON_VORBEI);
+		ok(u);
+		assertEquals(false, u.getBoolean("bearbeitbar"));
+		assertEquals("ABGESCHLOSSEN", u.getString("state"));
+		// Probe-Saison, laufender und kommender Monat bleiben offen
+		java.time.YearMonth jetzt = java.time.YearMonth.now(java.time.ZoneOffset.UTC);
+		assertEquals(false, Aufstellung.vorbei(Aufstellung.PROBE_SAISON));
+		assertEquals(false, Aufstellung.vorbei(jetzt.toString()));
+		assertEquals(false, Aufstellung.vorbei(jetzt.plusMonths(1).toString()));
+		assertEquals(true, Aufstellung.vorbei(jetzt.minusMonths(1).toString()));
 	}
 
 	@Test
