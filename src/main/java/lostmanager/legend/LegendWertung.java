@@ -799,6 +799,16 @@ public final class LegendWertung {
 					erster ? angriffe : 0, erster ? unsicher : 0, unvollstaendig, LegendRegeln.LIGA_1,
 					LegendRegeln.PERFECT_DAY_POKALE);
 			erster = false;
+			if (LegendRegeln.LIGA_1.equals(liga)) {
+				// Plausibilität: Legend I hat 8 Angriffe je Tag. Mehr heißt, ein Kampf wurde
+				// doppelt gebucht (bis 03.12.2026 blähte das alte Tage auf 320 auf).
+				Integer n = DBUtil.getValueFromSQL("SELECT angriffe FROM legend_tageswert WHERE legend_tag = ? "
+						+ "AND player_tag = ? AND liga = ? AND quelle IS NULL", Integer.class, e.getKey(), tag, liga);
+				if (n != null && n > 8) {
+					System.out.println("Perfect Day: WARNUNG " + name + " " + tag + " hat am " + e.getKey() + " " + n
+							+ " Angriffe gebucht (höchstens 8) – Gegenprobe: betreuung/legend-gegenprobe.py " + e.getKey());
+				}
+			}
 		}
 	}
 

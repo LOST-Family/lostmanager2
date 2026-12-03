@@ -356,10 +356,41 @@ class LegendNachspielTest {
 		e = LegendRegeln.legendEins(e.stand(), 5021, () -> List.of(a, v), t0.plusSeconds(330), LegendRegeln.GROB);
 		assertTrue(e.tage().isEmpty(), "kein neunter Angriff");
 		assertEquals(0, e.stand().topfPokale());
-		// nach drei Tagen wird vergessen (das Protokoll reicht nicht so weit zurück)
+		// nach drei Tagen wird vergessen
 		e = LegendRegeln.legendEins(e.stand(), 5030, List::of, t0.plus(Duration.ofDays(4)), LegendRegeln.GROB);
 		assertTrue(e.stand().gesehen().isEmpty());
 	}
+
+	/**
+	 * Wer wenig spielt (Schild, Pause), hat Kämpfe noch tagelang im Protokoll. Nach
+	 * dem Vergessen des Schlüssels galten sie bei jedem Blick wieder als neu und
+	 * wurden auf ihren alten Tag gebucht (Zerstörung 30.11.2026: 320 statt 259,
+	 * angriffe 456; Abendstern 24.11., rene/Mölm 25.11. mit über 14000).
+	 */
+	@Test
+	void alterKampfImProtokollNachDemVergessenNieWiederGebucht() {
+		Instant t0 = Instant.parse("2026-11-30T08:00:00Z");
+		Eintrag a = new Eintrag("20261130T080010.000Z|A|150|#X", new LegendRegeln.Kampf(true, 3, 100, t0.plusSeconds(160)));
+		EinsStand s = new EinsStand(5000, new HashSet<>(), null, 0, new HashSet<>(), null, null);
+		EinsErgebnis e = LegendRegeln.legendEins(s, 5040, () -> List.of(a), t0.plusSeconds(200), LegendRegeln.GROB);
+		assertEquals(Map.of(LocalDate.of(2026, 11, 30), 40), e.tage());
+		EinsStand st = e.stand();
+		// Tage später: nur Verteidigungen bewegen den Pokalstand, der Angriff steht weiter im Protokoll
+		int pokale = 5040;
+		for (int stunde = 0; stunde < 24 * 6; stunde += 7) {
+			pokale -= 5;
+			Instant jetzt = t0.plus(Duration.ofDays(2)).plus(Duration.ofHours(stunde));
+			Eintrag v = new Eintrag(SCHLUESSEL.format(jetzt.minusSeconds(200)) + "|V|150|#Y",
+					new LegendRegeln.Kampf(false, 0, 50, jetzt.minusSeconds(30)));
+			e = LegendRegeln.legendEins(st, pokale, () -> List.of(a, v), jetzt, LegendRegeln.GROB);
+			assertTrue(e.tage().isEmpty(), "alter Angriff erneut gebucht um " + jetzt + ": " + e.tage());
+			st = e.stand();
+		}
+		assertTrue(st.gesehen().stream().noneMatch(k -> k.startsWith("20261130")));
+	}
+
+	private static final java.time.format.DateTimeFormatter SCHLUESSEL = java.time.format.DateTimeFormatter
+			.ofPattern("yyyyMMdd'T'HHmmss'.000Z'").withZone(java.time.ZoneOffset.UTC);
 
 	private static java.util.Set<String> Set_of(String... s) {
 		return new HashSet<>(List.of(s));

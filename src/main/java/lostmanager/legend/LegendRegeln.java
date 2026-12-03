@@ -423,7 +423,8 @@ public final class LegendRegeln {
 	 * auseinanderliefen, gingen so Pokale verloren (Stefan 22.11.: 200 statt 295).
 	 *
 	 * Verbucht bleibt verbucht: Schlüssel werden nach {@link #MERKEN} vergessen,
-	 * nicht weil sie in einer Antwort fehlen (die API lässt ältere Kämpfe
+	 * und Kämpfe, die länger her sind, zählen nie (sie stehen bei wenig aktiven
+	 * Spielern noch tagelang im Protokoll, Fehler bis 03.12.2026) – nicht weil sie in einer Antwort fehlen (die API lässt ältere Kämpfe
 	 * gelegentlich für eine Antwort weg und liefert sie dann wieder). Schlüssel im
 	 * {@code topf} (Rest des alten Verfahrens beim Umstieg) gelten als noch nicht
 	 * gebucht.
@@ -448,8 +449,16 @@ public final class LegendRegeln {
 		Map<LocalDate, Integer> tage = new java.util.TreeMap<>();
 		int angriffe = 0, erklaert = 0;
 		boolean neu = false;
+		Instant vergessenVor = jetzt.minus(MERKEN);
 		for (Eintrag e : log) {
 			boolean ausTopf = vorher.topf().contains(e.schluessel());
+			if (beginn(e).isBefore(vergessenVor)) {
+				// Älter als das Gedächtnis: längst verbucht (oder nie mehr zu buchen). Wer
+				// wenig spielt, hat solche Kämpfe noch tagelang im Protokoll – ohne diese
+				// Grenze galten sie nach dem Vergessen bei jedem Blick wieder als neu und
+				// blähten ihren alten Tag auf 320 auf (Zerstörung 30.11., angriffe 456).
+				continue;
+			}
 			if (!gesehen.add(e.schluessel()) && !ausTopf) {
 				continue;
 			}
@@ -467,7 +476,7 @@ public final class LegendRegeln {
 				erklaert -= x;
 			}
 		}
-		alteSchluesselWeg(gesehen, jetzt.minus(MERKEN));
+		alteSchluesselWeg(gesehen, vergessenVor);
 		rest -= erklaert;
 		Instant regung = (delta != 0 || neu || vorher.letzteRegung() == null) ? jetzt : vorher.letzteRegung();
 		boolean unsicher = false;
