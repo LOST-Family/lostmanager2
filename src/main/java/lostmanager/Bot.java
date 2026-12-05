@@ -855,6 +855,8 @@ public class Bot extends ListenerAdapter {
 		classes.add(new lostmanager.util.Klingel());
 		// Jonas' DMs als zweiter Chatweg neben WhatsApp (JONAS_DM_AUS=1 schaltet ab)
 		classes.add(new lostmanager.util.JonasDm());
+		// DM-Assistent: Signal fuer DMs ohne Sonderweg (DM_ASSISTENT_SIGNAL_AUS=1 schaltet ab)
+		classes.add(new lostmanager.util.AssistentDm());
 		// Eine Journalzeile je Slash-Befehl (nur Optionsnamen, nie Werte)
 		classes.add(new lostmanager.util.BefehlsProtokoll());
 
