@@ -81,4 +81,41 @@ class LangeListeTest {
 		assertEquals(1, LangeListe.pingNachrichten(ids(50)).size());
 		assertTrue(LangeListe.pingNachrichten(List.of()).isEmpty());
 	}
+
+	@Test
+	void achtundachtzigGiveawaysPassenInsEmbed() {
+		List<String[]> felder = new ArrayList<>();
+		for (int i = 88; i > 0; i--) {
+			String wert = "🔴 Beendet\n**Preis:** 1x Gold Pass für den Monat Dezember\n**Host:** <@364093211150385152>"
+					+ "\n**Endet:** <t:1764892800:R>\n**Teilnehmer:** 94\n**Gewinner:** 3"
+					+ "\n**Gewonnen:** <@364093211150385152>, <@364093211150385153>, <@364093211150385154>";
+			felder.add(new String[]{"ID: " + i, LangeListe.feldwert(wert)});
+		}
+		int passt = LangeListe.passendeFelder(felder, "Giveaways".length());
+		assertTrue(passt > 0 && passt <= LangeListe.FELDER_MAX);
+		EmbedBuilder eb = new EmbedBuilder().setTitle("Giveaways");
+		for (int i = 0; i < passt; i++) {
+			eb.addField(felder.get(i)[0], felder.get(i)[1], false);
+		}
+		eb.setFooter("… und " + (felder.size() - passt) + " weitere (ältere) – mit „type“ lässt sich filtern");
+		assertDoesNotThrow(eb::build);
+		// Gegenprobe: alle 88 Felder wirft JDA (so war es bis 05.12.2026)
+		EmbedBuilder alle = new EmbedBuilder().setTitle("Giveaways");
+		felder.forEach(f -> alle.addField(f[0], f[1], false));
+		assertThrows(IllegalStateException.class, alle::build);
+	}
+
+	@Test
+	void langeFeldwerteWerdenGekuerzt() {
+		String lang = "x".repeat(3000);
+		assertEquals(LangeListe.FELDWERT_MAX, LangeListe.feldwert(lang).length());
+		assertEquals("kurz", LangeListe.feldwert("kurz"));
+		List<String[]> felder = new ArrayList<>();
+		for (int i = 0; i < 10; i++) {
+			felder.add(new String[]{"F" + i, LangeListe.feldwert(lang)});
+		}
+		int passt = LangeListe.passendeFelder(felder, 0);
+		assertEquals(5, passt); // 5 × 1026 + 200 = 5330, das sechste sprengt 6000
+		assertEquals(3, LangeListe.passendeFelder(felder.subList(0, 3), 0));
+	}
 }

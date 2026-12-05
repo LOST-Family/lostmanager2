@@ -108,4 +108,35 @@ public final class LangeListe {
 		}
 		return teile;
 	}
+
+	/** Discord-Grenzen eines Embeds: alle Texte zusammen, Felder, ein Feldwert. */
+	public static final int EMBED_MAX = 6000;
+	public static final int FELDER_MAX = 25;
+	public static final int FELDWERT_MAX = 1024;
+	/** Platz, den {@link #passendeFelder} für eine Fußzeile wie „… und N weitere“ freihält. */
+	public static final int FUSS_RESERVE = 200;
+
+	/**
+	 * Wie viele der Felder ({Name, Wert}) der Reihe nach in ein Embed passen, das schon
+	 * {@code belegt} Zeichen hat (Titel, Beschreibung), mit Platz für eine Fußzeile.
+	 * Anlass (05.12.2026): /giveaway list hängte jedes der 88 Giveaways als Feld an – über
+	 * 25 Felder und 6000 Zeichen wirft JDA beim Bau, und der Befehl antwortet gar nicht.
+	 * Werte über 1024 Zeichen vorher mit {@link #feldwert} kürzen.
+	 */
+	public static int passendeFelder(List<String[]> felder, int belegt) {
+		int summe = belegt + FUSS_RESERVE;
+		int max = Math.min(felder.size(), FELDER_MAX);
+		for (int i = 0; i < max; i++) {
+			summe += felder.get(i)[0].length() + felder.get(i)[1].length();
+			if (summe > EMBED_MAX) {
+				return i;
+			}
+		}
+		return max;
+	}
+
+	/** Kürzt einen Feldwert hart auf Discords 1024 Zeichen (mit „…“). */
+	public static String feldwert(String wert) {
+		return wert.length() <= FELDWERT_MAX ? wert : wert.substring(0, FELDWERT_MAX - 1) + "…";
+	}
 }

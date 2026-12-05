@@ -482,6 +482,20 @@ public class giveaway extends ListenerAdapter {
             if (sb.length() > 0) {
                 eb.addField("Teilnehmer (" + entries.size() + ")", sb.toString(), false);
             }
+            // Ab gut 240 Teilnehmern wären es über 6000 Zeichen – JDA würfe beim Bau.
+            List<String[]> felder = new java.util.ArrayList<>();
+            for (var f : eb.getFields()) {
+                felder.add(new String[]{f.getName(), f.getValue()});
+            }
+            int passt = lostmanager.util.LangeListe.passendeFelder(felder, eb.getDescriptionBuilder().length()
+                    + ("Teilnehmer — " + giveaway.getPrize() + " (ID: " + giveaway.getId() + ")").length());
+            if (passt < felder.size()) {
+                eb.clearFields();
+                for (int i = 0; i < passt; i++) {
+                    eb.addField(felder.get(i)[0], felder.get(i)[1], false);
+                }
+                eb.setFooter("… und weitere – insgesamt " + entries.size() + " Teilnehmer");
+            }
         }
 
         event.replyEmbeds(eb.build()).queue();
@@ -511,6 +525,7 @@ public class giveaway extends ListenerAdapter {
         eb.setTitle(title);
         eb.setColor(new Color(0x3498db));
 
+        List<String[]> felder = new java.util.ArrayList<>();
         for (Giveaway g : giveaways) {
             long endEpoch = g.getEndTime().toInstant().getEpochSecond();
             String status = g.isEnded() ? "🔴 Beendet" : "🟢 Aktiv";
@@ -526,7 +541,15 @@ public class giveaway extends ListenerAdapter {
                         .collect(Collectors.joining(", "));
                 value += "\n**Gewonnen:** " + winnerMentions;
             }
-            eb.addField("ID: " + g.getId(), value, false);
+            felder.add(new String[]{"ID: " + g.getId(), lostmanager.util.LangeListe.feldwert(value)});
+        }
+
+        int passt = lostmanager.util.LangeListe.passendeFelder(felder, title.length());
+        for (int i = 0; i < passt; i++) {
+            eb.addField(felder.get(i)[0], felder.get(i)[1], false);
+        }
+        if (passt < felder.size()) {
+            eb.setFooter("… und " + (felder.size() - passt) + " weitere (ältere) – mit „type“ lässt sich filtern");
         }
 
         event.replyEmbeds(eb.build()).queue();
