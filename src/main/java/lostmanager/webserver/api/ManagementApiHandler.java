@@ -590,9 +590,22 @@ public class ManagementApiHandler implements HttpHandler {
 		Timestamp timestampcreated = Timestamp.from(zonedDateTime.toInstant());
 		Timestamp timestampnow = Timestamp.from(Instant.now());
 
-		DBUtil.executeUpdate(
-				"UPDATE kickpoints SET description = ?, amount = ?, date = ?, updated_at = ? WHERE id = ?",
-				reason, amount, timestampcreated, timestampnow, id);
+		// Der Ablauf wandert mit dem Datum mit (siehe KickpunktAblauf)
+		java.time.OffsetDateTime neuerAblauf = lostmanager.util.KickpunktAblauf.mitDatumVerschoben(kp.getDate(),
+				kp.getExpirationDate(), localdate);
+		Tuple<Long, Integer> result;
+		if (neuerAblauf != null) {
+			result = DBUtil.executeUpdate(
+					"UPDATE kickpoints SET description = ?, amount = ?, date = ?, expires_at = ?, updated_at = ? WHERE id = ?",
+					reason, amount, timestampcreated, Timestamp.from(neuerAblauf.toInstant()), timestampnow, id);
+		} else {
+			result = DBUtil.executeUpdate(
+					"UPDATE kickpoints SET description = ?, amount = ?, date = ?, updated_at = ? WHERE id = ?",
+					reason, amount, timestampcreated, timestampnow, id);
+		}
+		if (result == null || result.getSecond() == null || result.getSecond() < 1) {
+			return error("Failed to update kickpoint", 500);
+		}
 
 		JSONObject response = new JSONObject();
 		response.put("success", true);

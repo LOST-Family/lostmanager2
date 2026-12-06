@@ -4,6 +4,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -12,7 +13,9 @@ import java.time.format.DateTimeParseException;
 import lostmanager.datawrapper.Kickpoint;
 import lostmanager.datawrapper.User;
 import lostmanager.dbutil.DBUtil;
+import lostmanager.util.KickpunktAblauf;
 import lostmanager.util.MessageUtil;
+import lostmanager.util.Tuple;
 import net.dv8tion.jda.api.events.interaction.ModalInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
@@ -44,10 +47,25 @@ public class kpedit extends ListenerAdapter {
 
 		Kickpoint kp = new Kickpoint(id);
 
-		String clantag = kp.getPlayer().getClanDB().getTag();
+		// Gibt es die ID nicht oder ist der Spieler in keinem Clan mehr, lief das früher
+		// in eine NullPointerException (Discord zeigte nur "Anwendung reagiert nicht").
+		if (kp.getPlayer() == null) {
+			event.replyEmbeds(MessageUtil.buildEmbed(title, "Ein Kickpunkt mit dieser ID existiert nicht.",
+					MessageUtil.EmbedType.ERROR)).queue();
+			return;
+		}
 
 		User userexecuted = new User(event.getUser().getId());
-		if (!userexecuted.isColeaderOrHigherInClan(clantag)) {
+		lostmanager.datawrapper.Clan kpClan = kp.getPlayer().getClanDB();
+		// wie bei /kpremove: ohne Clan gibt es keinen Vize, gegen den man prüfen könnte
+		if (kpClan == null) {
+			if (!userexecuted.isAdmin()) {
+				event.replyEmbeds(MessageUtil.buildEmbed(title,
+						"Der Spieler dieses Kickpunkts ist in keinem Clan. Nur ein Admin kann diesen Kickpunkt bearbeiten.",
+						MessageUtil.EmbedType.ERROR)).queue();
+				return;
+			}
+		} else if (!userexecuted.isColeaderOrHigherInClan(kpClan.getTag())) {
 			event.replyEmbeds(MessageUtil.buildEmbed(title,
 					"Du musst mindestens Vize-Anführer des Clans sein, um diesen Befehl ausführen zu können.",
 					MessageUtil.EmbedType.ERROR)).queue();
@@ -58,7 +76,8 @@ public class kpedit extends ListenerAdapter {
 
 		if (kp.getDescription() != null) {
 			TextInput reasonti = TextInput.create("reason", "Grund", TextInputStyle.SHORT)
-					.setPlaceholder("z.B. CW Angriff").setValue(kp.getDescription()).setMinLength(1).build();
+					.setPlaceholder("z.B. CW Angriff").setValue(kp.getDescription()).setMinLength(1)
+					.setMaxLength(100).build();
 			TextInput kpamountti = TextInput.create("amount", "Anzahl Kickpunkte", TextInputStyle.SHORT)
 					.setPlaceholder("z.B. 1").setValue(kp.getAmount() + "").setMinLength(1).build();
 			TextInput dateti = TextInput.create("date", "Datum", TextInputStyle.SHORT).setPlaceholder("z.B. 31.01.2025")
@@ -119,15 +138,41 @@ public class kpedit extends ListenerAdapter {
 				Timestamp timestampcreated = Timestamp.from(zonedDateTime.toInstant());
 				Timestamp timestampnow = Timestamp.from(Instant.now());
 
-				DBUtil.executeUpdate(
-						"UPDATE kickpoints SET description = ?, amount = ?, date = ?, updated_at = ? WHERE id = ?", reason,
-						amount, timestampcreated, timestampnow, id);
+				// Der Ablauf wandert mit dem Datum mit (siehe KickpunktAblauf)
+				Kickpoint kp = new Kickpoint(id);
+				OffsetDateTime alterAblauf = kp.getExpirationDate();
+				OffsetDateTime neuerAblauf = KickpunktAblauf.mitDatumVerschoben(kp.getDate(), alterAblauf, localdate);
+
+				Tuple<Long, Integer> result;
+				if (neuerAblauf != null) {
+					result = DBUtil.executeUpdate(
+							"UPDATE kickpoints SET description = ?, amount = ?, date = ?, expires_at = ?, updated_at = ? WHERE id = ?",
+							reason, amount, timestampcreated, Timestamp.from(neuerAblauf.toInstant()), timestampnow, id);
+				} else {
+					result = DBUtil.executeUpdate(
+							"UPDATE kickpoints SET description = ?, amount = ?, date = ?, updated_at = ? WHERE id = ?",
+							reason, amount, timestampcreated, timestampnow, id);
+				}
+
+				if (result == null || result.getSecond() == null || result.getSecond() < 1) {
+					event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
+							"Der Kickpunkt konnte nicht gespeichert werden (gibt es ihn noch? Grund höchstens 100 Zeichen).",
+							MessageUtil.EmbedType.ERROR)).queue();
+					return;
+				}
 
 				String desc = "### Der Kickpunkt wurde bearbeitet.\n";
 				desc += "ID: " + id + "\n";
 				desc += "Grund: " + reason + "\n";
 				desc += "Datum: " + date + "\n";
 				desc += "Anzahl: " + amount + "\n";
+				if (neuerAblauf != null) {
+					desc += "Läuft ab: " + neuerAblauf.atZoneSameInstant(zone).format(formatter)
+							+ (neuerAblauf.equals(alterAblauf) ? "" : " (mit dem Datum verschoben)") + "\n";
+					if (neuerAblauf.toInstant().isBefore(Instant.now())) {
+						desc += "### Achtung: Der Kickpunkt ist bereits abgelaufen.\n";
+					}
+				}
 
 				event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title, desc, MessageUtil.EmbedType.SUCCESS))
 						.queue();

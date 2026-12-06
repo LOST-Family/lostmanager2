@@ -131,7 +131,7 @@ public class kpadd extends ListenerAdapter {
 					return;
 				}
 				String date = event.getValue("date").getAsString();
-				String playertag = event.getValue("tag").getAsString();
+				String playertag = event.getValue("tag").getAsString().trim();
 
 				Player p = new Player(playertag);
 				Clan c = p.getClanDB();
@@ -139,6 +139,22 @@ public class kpadd extends ListenerAdapter {
 					event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
 							"Dieser Spieler existiert nicht oder ist in keinem Clan.", MessageUtil.EmbedType.ERROR))
 							.queue();
+					return;
+				}
+
+				// Das Tag-Feld im Formular ist frei änderbar: das Recht deshalb hier noch einmal
+				// gegen den Clan des eingetragenen Spielers prüfen, sonst könnte ein Vize über
+				// das Formular Kickpunkte in fremden Clans vergeben.
+				if (!new User(event.getUser().getId()).isColeaderOrHigherInClan(c.getTag())) {
+					event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
+							"Du musst mindestens Vize-Anführer des Clans sein, um diesen Befehl ausführen zu können.",
+							MessageUtil.EmbedType.ERROR)).queue();
+					return;
+				}
+				if (c.getDaysKickpointsExpireAfter() == null || c.getMaxKickpoints() == null) {
+					event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
+							"Es müssen zuerst die Clanconfigs eingestellt werden. Nutze /clanconfig.",
+							MessageUtil.EmbedType.ERROR)).queue();
 					return;
 				}
 
