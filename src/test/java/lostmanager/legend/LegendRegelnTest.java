@@ -234,4 +234,35 @@ class LegendRegelnTest {
 		// Zu kurze Zahlen oder Spieler-Tags sind keine Discord-IDs.
 		assertEquals(java.util.Set.of(), LegendRegeln.rollenAusnahmen("12345, #2PP, 123456789012345678901"));
 	}
+
+	@Test
+	void pdStandWartetAmMoeglichenSaisonendeAufDieNeueSaison() {
+		long s1 = 1793595600L, s2 = 1796014800L; // Season 1 ab 02.11.2026, Season 2 ab 30.11.2026 (je 05:00 UTC)
+		LocalDate letzter = LocalDate.of(2026, 11, 29);
+		// So war es am 30.11.2026 um 05:08: Mehrheit noch in Season 1 -> jetzt warten statt „Punktestand“.
+		assertEquals(LegendRegeln.PdStand.WARTEN,
+				LegendRegeln.pdStand(s1, s1, letzter, Instant.parse("2026-11-30T05:08:00Z")));
+		assertEquals(LegendRegeln.PdStand.WARTEN,
+				LegendRegeln.pdStand(s1, null, letzter, Instant.parse("2026-11-30T06:29:59Z")));
+		// Neue Saison erkannt: Endstand, egal wann.
+		assertEquals(LegendRegeln.PdStand.ENDSTAND,
+				LegendRegeln.pdStand(s1, s2, letzter, Instant.parse("2026-11-30T05:08:00Z")));
+		assertEquals(LegendRegeln.PdStand.ENDSTAND,
+				LegendRegeln.pdStand(s1, s2, letzter, Instant.parse("2026-11-30T05:40:00Z")));
+		// Kommt sie in 90 Minuten nicht (Saison läuft länger, API träge): wie bisher Punktestand.
+		assertEquals(LegendRegeln.PdStand.PUNKTESTAND,
+				LegendRegeln.pdStand(s1, s1, letzter, Instant.parse("2026-11-30T06:30:00Z")));
+		// Gewöhnliche Tage warten nie: mitten in der Woche, und volle Wochen vor der vierten.
+		assertEquals(LegendRegeln.PdStand.PUNKTESTAND,
+				LegendRegeln.pdStand(s1, s1, LocalDate.of(2026, 11, 28), Instant.parse("2026-11-29T05:08:00Z")));
+		assertEquals(LegendRegeln.PdStand.PUNKTESTAND,
+				LegendRegeln.pdStand(s1, s1, LocalDate.of(2026, 11, 22), Instant.parse("2026-11-23T05:08:00Z")));
+		assertEquals(LegendRegeln.PdStand.PUNKTESTAND,
+				LegendRegeln.pdStand(s2, s2, LocalDate.of(2026, 12, 5), Instant.parse("2026-12-06T05:08:00Z")));
+		// Season 2: letzter Tag 27.12., Post am 28.12. – und eine fünfte Woche würde erneut warten.
+		assertEquals(LegendRegeln.PdStand.WARTEN,
+				LegendRegeln.pdStand(s2, s2, LocalDate.of(2026, 12, 27), Instant.parse("2026-12-28T05:08:00Z")));
+		assertEquals(LegendRegeln.PdStand.WARTEN,
+				LegendRegeln.pdStand(s2, s2, LocalDate.of(2027, 1, 3), Instant.parse("2027-01-04T05:08:00Z")));
+	}
 }

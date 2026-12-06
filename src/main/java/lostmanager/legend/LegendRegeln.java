@@ -1,6 +1,7 @@
 package lostmanager.legend;
 
 import java.time.DayOfWeek;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -65,6 +66,41 @@ public final class LegendRegeln {
 
 	public static Instant tagesbeginn(LocalDate tag) {
 		return tag.atTime(5, 0).toInstant(ZoneOffset.UTC);
+	}
+
+	/** Überschrift der Perfect-Day-Tagesrangliste – oder noch nicht posten. */
+	public enum PdStand {
+		PUNKTESTAND, ENDSTAND, WARTEN
+	}
+
+	/** So lange wartet die Tagesrangliste an einem möglichen letzten Saisontag auf die neue Saison. */
+	public static final Duration PD_ENDSTAND_WARTEN = Duration.ofMinutes(90);
+
+	/**
+	 * Ist die Rangliste für {@code tag} der Endstand der Saison? Sicher weiß das nur
+	 * die Spiel-API ({@code currentLeagueSeasonId} der beobachteten Spieler), und die
+	 * zeigte am 30.11.2026 um 05:08 UTC noch die alte Saison – der letzte Post von
+	 * Season 1 hieß deshalb „Punktestand“. Darum an Tagen, an denen eine Saison enden
+	 * kann (volle Wochen seit Saisonstart, frühestens vier), bis zu
+	 * {@link #PD_ENDSTAND_WARTEN} nach dem Tageswechsel auf die neue Saison warten.
+	 * Kommt sie nicht (längere Saison oder träge API), wird wie bisher als
+	 * „Punktestand“ gepostet – schlechter als vorher wird es also nie, nur an diesen
+	 * Tagen bis zu anderthalb Stunden später.
+	 *
+	 * @param saison   Saison der Rangliste (Startsekunde, wie {@code currentLeagueSeasonId})
+	 * @param aktuelle Saison, in der die Mehrheit der Beobachteten gerade steht ({@code null} = unbekannt)
+	 * @param tag      Legend-Tag der Rangliste
+	 */
+	public static PdStand pdStand(long saison, Long aktuelle, LocalDate tag, Instant jetzt) {
+		if (aktuelle != null && aktuelle > saison) {
+			return PdStand.ENDSTAND;
+		}
+		long tage = ChronoUnit.DAYS.between(legendTag(Instant.ofEpochSecond(saison)), tag.plusDays(1));
+		boolean endeMoeglich = tage >= 28 && tage % 7 == 0;
+		if (endeMoeglich && jetzt.isBefore(tagesbeginn(tag.plusDays(1)).plus(PD_ENDSTAND_WARTEN))) {
+			return PdStand.WARTEN;
+		}
+		return PdStand.PUNKTESTAND;
 	}
 
 	public static int punkte(int angriffspokale) {

@@ -868,7 +868,16 @@ public final class LegendWertung {
 		}
 		Long aktuelle = DBUtil.getValueFromSQL("SELECT saison FROM legend_beobachtung WHERE liga = ? AND saison > 0 "
 				+ "GROUP BY saison ORDER BY count(*) DESC LIMIT 1", Long.class, LegendRegeln.LIGA_1);
-		boolean endstand = aktuelle != null && aktuelle > saison;
+		LegendRegeln.PdStand pdStand = LegendRegeln.pdStand(saison, aktuelle, tag, jetzt);
+		if (pdStand == LegendRegeln.PdStand.WARTEN) {
+			// möglicher letzter Saisontag, die API zeigt die neue Saison noch nicht – nächster Durchlauf
+			return;
+		}
+		boolean endstand = pdStand == LegendRegeln.PdStand.ENDSTAND;
+		if (endstand) {
+			System.out.println("Perfect Day " + schluessel + ": Endstand, neue Saison erkannt "
+					+ Duration.between(wechsel, jetzt).toMinutes() + " min nach dem Tageswechsel");
+		}
 		LocalDate start = LegendRegeln.legendTag(Instant.ofEpochSecond(saison));
 		boolean ohne = LegendRegeln.ohneBelohnung(start, start.plusDays(28), OHNE_BELOHNUNG);
 		// Fußzeile mit Bonus erst, wenn der gewertete Zeitraum der Saison Bonustage enthält.
