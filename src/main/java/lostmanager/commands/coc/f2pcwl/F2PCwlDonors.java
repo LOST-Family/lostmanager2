@@ -31,7 +31,7 @@ public class F2PCwlDonors {
 	private static final int DONORS_PER_DAY = 3;
 
 	/** Kanal, in dem steht, was zu spenden ist - so verlinkt ihr es auch heute. */
-	private static final String HINWEIS_KANAL = "1530990205929259008";
+	private static final String HINWEIS_KANAL = "1579248675404783776";
 
 	/**
 	 * Benennt die Spender für einen Kampftag, falls das noch nicht geschehen ist.
