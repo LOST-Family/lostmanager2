@@ -368,4 +368,60 @@ class LegendDatenbankTest {
 		System.out.println("Legend-Probe: " + ziele.size() + " Ziele, Tageswerte: "
 				+ DBUtil.getValueFromSQL("SELECT count(*) FROM legend_tageswert", Long.class));
 	}
+
+	@Test
+	void saisonAbschlussErstNachWechselUndTagesrangliste() {
+		long s1 = SAISON, s2 = 1796014800L; // Season 2 ab 30.11.2026 05:00 UTC
+		LocalDate d28 = LocalDate.of(2026, 11, 28), d29 = LocalDate.of(2026, 11, 29);
+		DBUtil.executeUpdate("INSERT INTO players (coc_tag, discord_id, name) VALUES ('#A', '100001', 'Anna'), "
+				+ "('#B', '100002', 'Bert'), ('#C', '100003', 'Carl'), ('#N', NULL, 'Nils')");
+		LegendWertung.buchen("#A", "Anna", LegendRegeln.LIGA_1, s1, Map.of(d28, 320, d29, 300), 8, 0, false);
+		LegendWertung.buchen("#B", "Bert", LegendRegeln.LIGA_1, s1, Map.of(d28, 300, d29, 320), 8, 0, false);
+		LegendWertung.buchen("#N", "Nils", LegendRegeln.LIGA_1, s1, Map.of(d29, 320), 8, 0, false);
+		// Carl ist gerade (verknüpft) in Legend I, hat aber nichts gebucht: wird trotzdem gepingt.
+		DBUtil.executeUpdate("INSERT INTO legend_spieler (player_tag, name, liga, gesehen) VALUES "
+				+ "('#C', 'Carl', ?, now()), ('#N', 'Nils', ?, now())", LegendRegeln.LIGA_1, LegendRegeln.LIGA_1);
+		Instant nach = Instant.parse("2026-11-30T05:20:00Z");
+
+		// Beobachtung noch in Season 1 (so war es am 30.11. um 05:08): nichts.
+		DBUtil.executeUpdate("INSERT INTO legend_beobachtung (player_tag, liga, saison, pokale, zeit) VALUES "
+				+ "('#A', ?, ?, 5000, now()), ('#B', ?, ?, 5000, now())", LegendRegeln.LIGA_1, s1, LegendRegeln.LIGA_1, s1);
+		assertNull(LegendWertung.saisonAbschlussFaellig(nach, false));
+
+		// Neue Saison erkannt, aber die Tagesrangliste vom 29.11. steht noch aus: warten.
+		DBUtil.executeUpdate("UPDATE legend_beobachtung SET saison = ?", s2);
+		assertNull(LegendWertung.saisonAbschlussFaellig(nach, false));
+		assertNull(LegendWertung.saisonAbschlussFaellig(Instant.parse("2026-11-30T05:05:00Z"), true));
+
+		DBUtil.executeUpdate("INSERT INTO legend_meldung (art, schluessel, nachrichten) VALUES ('perfectday', '2026-11-29', '1')");
+		assertArrayEquals(new long[] { s1, s2, d29.toEpochDay() }, LegendWertung.saisonAbschlussFaellig(nach, false));
+		// Erst Tage später entdeckt (Bot lag still): keine alte Saison nachträglich abschließen.
+		assertNull(LegendWertung.saisonAbschlussFaellig(Instant.parse("2026-12-03T06:00:00Z"), false));
+
+		String text = String.join("\n", LegendWertung.saisonAbschlussTexte(s1, s2, d29));
+		assertTrue(text.startsWith("<@100001> <@100002> <@100003>\n"), text);
+		assertFalse(text.contains("Nils"), text); // ohne Verknüpfung nicht gewertet
+		assertTrue(text.contains("Season 1 beendet"), text);
+		// Gleich viele Punkte (62), Perfect Days (1) und Angriffspokale (620): echter Gleichstand.
+		assertTrue(text.contains("Gleichstand an der Spitze"), text);
+
+		// Einmal gemeldet: nie wieder.
+		DBUtil.executeUpdate("INSERT INTO legend_meldung (art, schluessel) VALUES ('perfectday-abschluss', ?)",
+				String.valueOf(s1));
+		assertNull(LegendWertung.saisonAbschlussFaellig(nach, false));
+	}
+
+	@Test
+	void saisonAbschlussEindeutigerSieger() {
+		long s1 = SAISON, s2 = 1796014800L;
+		LocalDate d29 = LocalDate.of(2026, 11, 29);
+		DBUtil.executeUpdate("INSERT INTO players (coc_tag, discord_id, name) VALUES ('#A', '100001', 'Anna'), ('#B', '100002', 'Bert')");
+		LegendWertung.buchen("#A", "Anna", LegendRegeln.LIGA_1, s1, Map.of(d29, 319), 8, 0, false);
+		LegendWertung.buchen("#B", "Bert", LegendRegeln.LIGA_1, s1, Map.of(d29, 315), 8, 0, false);
+		String text = String.join("\n", LegendWertung.saisonAbschlussTexte(s1, s2, d29));
+		// 31 Punkte beide, kein Perfect Day, Anna mehr Angriffspokale -> Anna allein vorn
+		assertTrue(text.contains("> 🥇 **Anna** → **31**"), text);
+		assertTrue(text.contains("Glückwunsch an **Anna**"), text);
+		assertFalse(text.contains("Gleichstand"), text);
+	}
 }

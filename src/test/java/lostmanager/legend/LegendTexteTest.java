@@ -101,4 +101,72 @@ class LegendTexteTest {
 		assertTrue(s.contains("Gleichstand: **B** und **C** mit 1100 Angriffspokalen – ein 1vs1 (Best of 3) entscheidet"));
 		assertFalse(s.contains("Glückwunsch an den Gewinner"));
 	}
+
+	/** Die Season-1-Nachricht vom 30.11.2026 (1576903393224687657), Zeichen für Zeichen. */
+	@Test
+	void saisonAbschlussWieSeasonEins() {
+		String[][] roh = { { "Vendetta", "761" }, { "LOST★stefan", "727" }, { "Pyro", "718" }, { "Paul", "716" },
+				{ "Die Zerstörung", "685" }, { "ᗰöᒪᗰツ", "648" }, { "幸Relaxo走", "648" }, { "ᗰᑌᒪᗰッ", "632" },
+				{ "KANE", "344" }, { "LOST★Nicholas", "335" }, { "NAKKEMANO", "309" }, { "Abendstern⚜️", "299" },
+				{ "MAZE RUNNER", "293" }, { "rene", "256" }, { "Biercapitan", "168" }, { "not Sweaty", "136" },
+				{ "ᗰᘎᒪᗰツ", "119" }, { "bankzy", "23" } };
+		List<PdZeile> zeilen = new ArrayList<>();
+		for (String[] r : roh) {
+			zeilen.add(new PdZeile(r[0], Integer.parseInt(r[1]), 0, false));
+		}
+		List<String> t = LegendTexte.saisonAbschluss(List.of("111111", "222222"), 1, zeilen, List.of("Vendetta"),
+				false, false, LegendRegeln.Bonus.aus("", "").pfeilText());
+		assertEquals(1, t.size());
+		String erwartet = "<@111111> <@222222>\n\n"
+				+ "# 🏆 LOST FAMILY · Perfect Day Battle – Season 1 beendet\n"
+				+ "-# Die 1. Season ist vorbei, hier ist der Endstand!\n\n"
+				+ "## 📊 Rangliste\n"
+				+ "> 🥇 **Vendetta** → **761**\n> 🥈 **LOST★stefan** → **727**\n> 🥉 **Pyro** → **718**\n"
+				+ "> 4️⃣ Paul → 716\n> 5️⃣ Die Zerstörung → 685\n> 6️⃣ ᗰöᒪᗰツ → 648\n> 7️⃣ 幸Relaxo走 → 648\n"
+				+ "> 8️⃣ ᗰᑌᒪᗰッ → 632\n> 9️⃣ KANE → 344\n> 🔟 LOST★Nicholas → 335\n> 11. NAKKEMANO → 309\n"
+				+ "> 12. Abendstern⚜️ → 299\n> 13. MAZE RUNNER → 293\n> 14. rene → 256\n> 15. Biercapitan → 168\n"
+				+ "> 16. not Sweaty → 136\n> 17. ᗰᘎᒪᗰツ → 119\n> 18. bankzy → 23\n\n"
+				+ "## 🎁 Gewinner\n"
+				+ "> 🥇 Glückwunsch an **Vendetta**, du hast den **Gold Pass (GP)** gewonnen! 🎉\n"
+				+ "> 🎫 Mach dafür bitte ein Orga-Ticket in <#1125390132007149701> auf.\n\n"
+				+ "## 🔄 Season 2 startet jetzt\n"
+				+ "> <:arrowBlue:1069305112452931786> Die nächste Season läuft ab sofort, alle starten wieder bei 0.\n"
+				+ "> <:arrowBlue:1069305112452931786> Tagespunkte = Angriffspokale ÷ 10 + Bonuspunkte\n"
+				+ "> 240 → +2 · 260 → +4 · 280 → +7 · 300 → +12 · 320 → +20\n\n"
+				+ "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+				+ "Danke an alle, die mitgemacht haben! 💪 Weiter pushen und holt euch Season 2! "
+				+ "<:Pepe_Love:1117480436608802976>";
+		assertEquals(erwartet, t.get(0));
+	}
+
+	@Test
+	void saisonAbschlussGleichstandOhneBelohnungUndVielePings() {
+		List<PdZeile> zeilen = List.of(new PdZeile("A_b", 50, 0, false), new PdZeile("B", 50, 0, false));
+		String s = String.join("\n", LegendTexte.saisonAbschluss(List.of("1"), 3, zeilen, List.of("A_b", "B"), false,
+				true, null));
+		assertTrue(s.contains("Gleichstand an der Spitze: **A\\_b** und **B**"), s);
+		assertTrue(s.contains("Season 3 beendet") && s.contains("Season 4 startet jetzt"), s);
+		assertTrue(s.contains("ohne Belohnung") && !s.contains("Bonuspunkte"), s);
+		assertFalse(s.contains("Glückwunsch an"));
+
+		// Abgeschlossene Season ohne Belohnung: kein Gewinner, kein Gold Pass.
+		s = String.join("\n", LegendTexte.saisonAbschluss(List.of(), 2, zeilen, List.of("A_b"), true, false, null));
+		assertFalse(s.contains("Gold Pass") || s.contains("Gewinner"), s);
+		assertTrue(s.startsWith("# 🏆"), s);
+		assertTrue(s.contains("Diese Season lief ohne Belohnung."));
+
+		// 150 Pings: keine Nachricht über 2000 Zeichen, alle Pings oben, keiner fehlt.
+		List<String> ids = new ArrayList<>();
+		for (int i = 0; i < 150; i++) {
+			ids.add(String.valueOf(100000000000000000L + i));
+		}
+		List<String> t = LegendTexte.saisonAbschluss(ids, 1, zeilen, List.of("A_b"), false, false, null);
+		for (String n : t) {
+			assertTrue(n.length() <= 2000, "zu lang: " + n.length());
+		}
+		String alles = String.join("\n", t);
+		for (String id : ids) {
+			assertTrue(alles.indexOf("<@" + id + ">") < alles.indexOf("# 🏆"));
+		}
+	}
 }

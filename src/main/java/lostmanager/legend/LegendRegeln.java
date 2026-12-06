@@ -143,6 +143,13 @@ public final class LegendRegeln {
 			return e == null ? 0 : e.getValue();
 		}
 
+		/** Für den Season-Abschluss: {@code 240 → +2 · 260 → +4 · …}. */
+		public String pfeilText() {
+			List<String> teile = new ArrayList<>();
+			stufen.forEach((min, p) -> teile.add(min + " → +" + p));
+			return String.join(" · ", teile);
+		}
+
 		/** Für die Fußzeile: {@code ab 240 +2 · ab 260 +4 · …}. */
 		public String text() {
 			List<String> teile = new ArrayList<>();

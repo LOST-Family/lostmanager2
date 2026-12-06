@@ -212,6 +212,11 @@ public final class LegendWertung {
 			System.err.println("Perfect Day: Rangliste nicht erstellt: " + e);
 		}
 		try {
+			saisonAbschlussPruefen(jetzt);
+		} catch (Exception e) {
+			System.err.println("Perfect Day: Season-Abschluss nicht erstellt: " + e);
+		}
+		try {
 			huntPruefen(jetzt);
 		} catch (Exception e) {
 			System.err.println("Trophy Hunt: Auswertung nicht erstellt: " + e);
@@ -872,6 +877,109 @@ public final class LegendWertung {
 		posten("perfectday", schluessel, PD_KANAL, texte);
 	}
 
+	// ------------------------------------------------------------------
+	// Perfect Day: Season-Abschluss (Stefan 30.11.2026)
+	// ------------------------------------------------------------------
+
+	/**
+	 * Nach dem Saisonwechsel einmal der Abschluss im Perfect-Day-Kanal: Endstand,
+	 * Gewinner, Hinweis auf die neue Season, Pings aller verknüpften
+	 * Legend-I-Spieler in einer Zeile (Vorlage: Season-1-Nachricht
+	 * 1576903393224687657, vom Chat gepostet).
+	 *
+	 * Nicht im 05:08-Fenster der Tagesrangliste: beim Wechsel zu Season 2 zeigte
+	 * {@code legend_beobachtung} um 05:08 noch die alte Saison (der Post vom 30.11.
+	 * hieß deshalb „Punktestand“ statt „Endstand“). Gepostet wird, sobald die
+	 * neue Saison erkannt ist, frühestens nach der Tagesrangliste des letzten
+	 * Tages und nur, wenn der letzte Tag höchstens zwei Tage zurückliegt (sonst
+	 * ein später Start, der eine alte Saison nachträglich abschließen würde).
+	 */
+	static void saisonAbschlussPruefen(Instant jetzt) {
+		long[] f = saisonAbschlussFaellig(jetzt, TROCKEN);
+		if (f == null) {
+			return;
+		}
+		List<String> texte = saisonAbschlussTexte(f[0], f[1], LocalDate.ofEpochDay(f[2]));
+		if (texte.isEmpty()) {
+			return;
+		}
+		postenMitPings("perfectday-abschluss", String.valueOf(f[0]), PD_KANAL, texte);
+	}
+
+	/**
+	 * @param ohneTagespost nicht auf die Tagesrangliste des letzten Tages warten
+	 *                      (im Trockenlauf wird sie nie als gemeldet eingetragen)
+	 * @return {abgeschlossene Saison, neue Saison, letzter Tag als Epoch-Day} oder
+	 *         {@code null}, wenn (noch) nichts zu posten ist
+	 */
+	static long[] saisonAbschlussFaellig(Instant jetzt, boolean ohneTagespost) {
+		Long aktuelle = DBUtil.getValueFromSQL("SELECT saison FROM legend_beobachtung WHERE liga = ? AND saison > 0 "
+				+ "GROUP BY saison ORDER BY count(*) DESC LIMIT 1", Long.class, LegendRegeln.LIGA_1);
+		if (aktuelle == null) {
+			return null;
+		}
+		Long saison = DBUtil.getValueFromSQL("SELECT max(saison) FROM legend_tageswert WHERE liga = ? AND saison > 0 "
+				+ "AND saison < ? AND legend_tag >= ?", Long.class, LegendRegeln.LIGA_1, aktuelle, ERSTER_TAG);
+		if (saison == null || gemeldet("perfectday-abschluss", String.valueOf(saison))) {
+			return null;
+		}
+		LocalDate letzter = DBUtil.getValueFromSQL("SELECT max(legend_tag) FROM legend_tageswert WHERE liga = ? "
+				+ "AND saison = ?", LocalDate.class, LegendRegeln.LIGA_1, saison);
+		if (letzter == null || letzter.isBefore(LegendRegeln.legendTag(jetzt).minusDays(2))) {
+			return null;
+		}
+		if (jetzt.isBefore(LegendRegeln.tagesbeginn(letzter.plusDays(1)).plus(Duration.ofMinutes(8)))) {
+			return null;
+		}
+		// Erst die Tagesrangliste des letzten Tages, dann der Abschluss darunter.
+		if (!ohneTagespost && !gemeldet("perfectday", letzter.toString())) {
+			return null;
+		}
+		return new long[] { saison, aktuelle, letzter.toEpochDay() };
+	}
+
+	static List<String> saisonAbschlussTexte(long saison, long naechste, LocalDate letzter) {
+		List<Roh> roh = perfectDayRanglisteRoh(saison, letzter, AUSSCHLUSS, BONUS);
+		if (roh.isEmpty()) {
+			return List.of();
+		}
+		Long nummer = DBUtil.getValueFromSQL("SELECT count(DISTINCT saison) FROM legend_tageswert WHERE liga = ? "
+				+ "AND saison > 0 AND saison <= ? AND legend_tag >= ?", Long.class, LegendRegeln.LIGA_1, saison,
+				ERSTER_TAG);
+		LocalDate start = LegendRegeln.legendTag(Instant.ofEpochSecond(saison));
+		boolean ohne = LegendRegeln.ohneBelohnung(start, start.plusDays(28), OHNE_BELOHNUNG);
+		LocalDate neuStart = LegendRegeln.legendTag(Instant.ofEpochSecond(naechste));
+		boolean neuOhne = LegendRegeln.ohneBelohnung(neuStart, neuStart.plusDays(28), OHNE_BELOHNUNG);
+		String neuBonus = BONUS.gilt(neuStart) ? BONUS.pfeilText() : null;
+
+		List<LegendTexte.PdZeile> zeilen = new ArrayList<>();
+		for (Roh r : roh) {
+			zeilen.add(new LegendTexte.PdZeile(r.name(), r.gesamt(), r.gestern(), r.unvoll(), r.bonusGestern()));
+		}
+		List<String> sieger = new ArrayList<>();
+		for (Roh r : roh) {
+			if (r.gleichAuf(roh.get(0))) {
+				sieger.add(r.name());
+			}
+		}
+		// Pings: alle Gewerteten dieser Saison und alle, die jetzt verknüpft in Legend I sind.
+		Set<String> tags = new HashSet<>();
+		for (Roh r : roh) {
+			tags.add(r.tag());
+		}
+		tags.addAll(DBUtil.getArrayListFromSQL("SELECT player_tag FROM legend_spieler WHERE liga = ? "
+				+ "AND gesehen > now() - interval '6 hours'", String.class, LegendRegeln.LIGA_1));
+		java.util.TreeSet<String> ids = new java.util.TreeSet<>();
+		for (String t : tags) {
+			String id = discordVon(t);
+			if (id != null && id.matches("\\d{5,25}")) {
+				ids.add(id);
+			}
+		}
+		int n = nummer == null || nummer < 1 ? 1 : nummer.intValue();
+		return LegendTexte.saisonAbschluss(new ArrayList<>(ids), n, zeilen, sieger, ohne, neuOhne, neuBonus);
+	}
+
 	static List<LegendTexte.PdZeile> perfectDayRangliste(long saison, LocalDate tag) {
 		return perfectDayRangliste(saison, tag, AUSSCHLUSS);
 	}
@@ -882,9 +990,25 @@ public final class LegendWertung {
 
 	static List<LegendTexte.PdZeile> perfectDayRangliste(long saison, LocalDate tag, String ausschluss,
 			LegendRegeln.Bonus bonus) {
-		record Roh(String tag, String name, int gesamt, int gestern, int perfekt, int pokale, boolean unvoll,
-				int bonusGestern) {
+		List<LegendTexte.PdZeile> zeilen = new ArrayList<>();
+		for (Roh r : perfectDayRanglisteRoh(saison, tag, ausschluss, bonus)) {
+			zeilen.add(new LegendTexte.PdZeile(r.name(), r.gesamt(), r.gestern(), r.unvoll(), r.bonusGestern()));
 		}
+		return zeilen;
+	}
+
+	/** Eine Zeile der Rangliste samt Tag und den Werten der Gleichstandsregel. */
+	record Roh(String tag, String name, int gesamt, int gestern, int perfekt, int pokale, boolean unvoll,
+			int bonusGestern) {
+		/** Gleich nach der Gleichstandsregel (Punkte, Perfect Days, Angriffspokale). */
+		boolean gleichAuf(Roh o) {
+			return gesamt == o.gesamt && perfekt == o.perfekt && pokale == o.pokale;
+		}
+	}
+
+	/** Sortiert, nur Gewertete (verknüpft, nicht ausgeschlossen). */
+	static List<Roh> perfectDayRanglisteRoh(long saison, LocalDate tag, String ausschluss,
+			LegendRegeln.Bonus bonus) {
 		Map<String, Roh> roh = new LinkedHashMap<>();
 		String sql = "SELECT player_tag, (array_agg(name ORDER BY legend_tag DESC))[1], SUM(angriffspokale / 10), "
 				+ "COALESCE(SUM(angriffspokale / 10) FILTER (WHERE legend_tag = ?), 0), "
@@ -977,11 +1101,7 @@ public final class LegendWertung {
 				: a.perfekt() != b.perfekt() ? Integer.compare(b.perfekt(), a.perfekt())
 						: a.pokale() != b.pokale() ? Integer.compare(b.pokale(), a.pokale())
 								: String.valueOf(a.name()).compareToIgnoreCase(String.valueOf(b.name())));
-		List<LegendTexte.PdZeile> zeilen = new ArrayList<>();
-		for (Roh r : liste) {
-			zeilen.add(new LegendTexte.PdZeile(r.name(), r.gesamt(), r.gestern(), r.unvoll(), r.bonusGestern()));
-		}
-		return zeilen;
+		return liste;
 	}
 
 	static Map<String, Integer> korrekturen(String wertung, String schluessel) {
@@ -1136,6 +1256,16 @@ public final class LegendWertung {
 
 	/** @return true, wenn (wirklich) gepostet wurde. */
 	static boolean posten(String art, String schluessel, String kanalId, List<String> texte) {
+		return posten(art, schluessel, kanalId, texte, false);
+	}
+
+	/** Wie {@link #posten}, aber Nutzer-Pings (nur Nutzer, keine Rollen) erlaubt. */
+	static boolean postenMitPings(String art, String schluessel, String kanalId, List<String> texte) {
+		return posten(art, schluessel, kanalId, texte, true);
+	}
+
+	private static boolean posten(String art, String schluessel, String kanalId, List<String> texte,
+			boolean pings) {
 		if (TROCKEN) {
 			if (trockenGemeldet.add(art + ":" + schluessel)) {
 				System.out.println("[TROCKEN] " + art + " " + schluessel + " -> Kanal " + kanalId + ":\n"
@@ -1155,7 +1285,9 @@ public final class LegendWertung {
 		List<String> ids = new ArrayList<>();
 		for (String text : texte) {
 			try {
-				ids.add(kanal.sendMessage(text).setAllowedMentions(Collections.emptyList()).complete().getId());
+				ids.add(kanal.sendMessage(text).setAllowedMentions(pings
+						? java.util.EnumSet.of(net.dv8tion.jda.api.entities.Message.MentionType.USER)
+						: Collections.emptyList()).complete().getId());
 			} catch (Exception e) {
 				System.err.println("Perfect Day / Trophy Hunt: Post " + art + " " + schluessel + " gescheitert: " + e);
 				break;

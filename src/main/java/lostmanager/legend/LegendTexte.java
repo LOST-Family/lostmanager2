@@ -153,6 +153,96 @@ public final class LegendTexte {
 		return zerlegen(kopf, liste, fuss);
 	}
 
+	static final String PFEIL = "<:arrowBlue:1069305112452931786>";
+	static final String PEPE = "<:Pepe_Love:1117480436608802976>";
+	static final String ORGA_TICKET = "<#1125390132007149701>";
+	private static final String[] ZIFFERN = { "1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟" };
+
+	/**
+	 * Season-Abschluss im Perfect-Day-Kanal, im Format der Season-1-Nachricht
+	 * (1576903393224687657, von Stefan am 30.11.2026 freigegeben).
+	 *
+	 * @param pings         Discord-IDs, gepingt in einer Zeile ganz oben
+	 * @param nummer        Nummer der abgeschlossenen Season
+	 * @param zeilen        Endstand, sortiert
+	 * @param sieger        Namen auf Platz 1 (mehrere = echter Gleichstand nach
+	 *                      Punkten, Perfect Days und Angriffspokalen)
+	 * @param ohneBelohnung die abgeschlossene Season lief ohne Belohnung – dann
+	 *                      kein Gewinner, kein Gold Pass
+	 * @param neuOhne       die neue Season läuft ohne Belohnung
+	 * @param neuBonus      Bonusstufen der neuen Season ({@code 240 → +2 · …}),
+	 *                      {@code null} = ohne Bonus
+	 */
+	public static List<String> saisonAbschluss(List<String> pings, int nummer, List<PdZeile> zeilen,
+			List<String> sieger, boolean ohneBelohnung, boolean neuOhne, String neuBonus) {
+		List<String> kopf = new ArrayList<>();
+		StringBuilder ping = new StringBuilder();
+		for (String id : pings) {
+			String p = "<@" + id + ">";
+			if (ping.length() > 0 && ping.length() + 1 + p.length() > DISCORD_GRENZE - 100) {
+				kopf.add(ping.toString());
+				ping.setLength(0);
+			}
+			ping.append(ping.length() > 0 ? " " : "").append(p);
+		}
+		if (ping.length() > 0) {
+			kopf.add(ping.toString());
+			kopf.add("");
+		}
+		kopf.add("# 🏆 LOST FAMILY · Perfect Day Battle – Season " + nummer + " beendet");
+		kopf.add("-# Die " + nummer + ". Season ist vorbei, hier ist der Endstand!"
+				+ (ohneBelohnung ? " Diese Season lief ohne Belohnung." : ""));
+		kopf.add("");
+		kopf.add("## 📊 Rangliste");
+
+		List<String> liste = new ArrayList<>();
+		for (int i = 0; i < zeilen.size(); i++) {
+			PdZeile z = zeilen.get(i);
+			if (i < 3) {
+				liste.add("> " + rangZeichen(i + 1) + " **" + name(z.name()) + "** → **" + z.gesamt() + "**");
+			} else {
+				liste.add("> " + (i < ZIFFERN.length ? ZIFFERN[i] : (i + 1) + ".") + " " + name(z.name()) + " → "
+						+ z.gesamt());
+			}
+		}
+
+		List<String> fuss = new ArrayList<>();
+		if (!ohneBelohnung && !sieger.isEmpty()) {
+			fuss.add("");
+			fuss.add("## 🎁 Gewinner");
+			if (sieger.size() == 1) {
+				fuss.add("> 🥇 Glückwunsch an **" + name(sieger.get(0))
+						+ "**, du hast den **Gold Pass (GP)** gewonnen! 🎉");
+				fuss.add("> 🎫 Mach dafür bitte ein Orga-Ticket in " + ORGA_TICKET + " auf.");
+			} else {
+				List<String> namen = new ArrayList<>();
+				for (String n : sieger) {
+					namen.add("**" + name(n) + "**");
+				}
+				fuss.add("> 🥇 Gleichstand an der Spitze: " + String.join(" und ", namen)
+						+ " – gleich viele Punkte, Perfect Days und Angriffspokale! 🎉");
+				fuss.add("> 🎫 Macht bitte ein Orga-Ticket in " + ORGA_TICKET
+						+ " auf, die Orga klärt dort, wie der **Gold Pass (GP)** vergeben wird.");
+			}
+		}
+		fuss.add("");
+		fuss.add("## 🔄 Season " + (nummer + 1) + " startet jetzt");
+		fuss.add("> " + PFEIL + " Die nächste Season läuft ab sofort, alle starten wieder bei 0.");
+		if (neuBonus != null && !neuBonus.isBlank()) {
+			fuss.add("> " + PFEIL + " Tagespunkte = Angriffspokale ÷ 10 + Bonuspunkte");
+			fuss.add("> " + neuBonus);
+		}
+		if (neuOhne) {
+			fuss.add("> " + PFEIL + " Diese Season wird gezählt, aber ohne Belohnung.");
+		}
+		fuss.add("");
+		fuss.add(TRENNER);
+		fuss.add("");
+		fuss.add("Danke an alle, die mitgemacht haben! 💪 Weiter pushen und holt euch Season " + (nummer + 1) + "! "
+				+ PEPE);
+		return zerlegen(kopf, liste, fuss);
+	}
+
 	/** Teilt auf mehrere Nachrichten auf, statt etwas abzuschneiden. */
 	static List<String> zerlegen(List<String> kopf, List<String> liste, List<String> fuss) {
 		List<String> alle = new ArrayList<>(kopf);
