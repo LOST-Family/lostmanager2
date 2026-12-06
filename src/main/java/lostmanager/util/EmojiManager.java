@@ -81,19 +81,21 @@ public class EmojiManager {
     
     // Emoji doesn't exist, create it
     try {
-      // Check emoji limit and clean up if needed
-      int botEmojiCount = countBotEmojis();
-      if (botEmojiCount >= MAX_BOT_EMOJIS) {
-        deleteRandomBotEmoji();
-      }
-      
-      // Download and process image
+      // Erst das Bild holen, dann Platz schaffen: fehlt das Bild (404), wurde
+      // sonst bei jedem Versuch ein fremdes Emoji geloescht, ohne dass ein neues
+      // entstand.
       String imageUrl = ImageMapCache.buildImageUrl(imagePath);
       byte[] processedImage = downloadAndProcessImage(imageUrl);
       
       if (processedImage == null) {
         System.err.println("Failed to process image for emoji: " + fullEmojiName);
         return null;
+      }
+      
+      // Check emoji limit and clean up if needed
+      int botEmojiCount = countBotEmojis();
+      if (botEmojiCount >= MAX_BOT_EMOJIS) {
+        deleteRandomBotEmoji();
       }
       
       // Upload as app emoji via REST API

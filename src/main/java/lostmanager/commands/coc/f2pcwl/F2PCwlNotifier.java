@@ -199,8 +199,11 @@ public class F2PCwlNotifier {
 		String sql = "SELECT COALESCE(NULLIF(p.name, ''), d.player_tag) AS name, d.player_tag "
 				+ "FROM f2pcwl_day_results d LEFT JOIN players p ON p.coc_tag = d.player_tag "
 				+ "WHERE d.season = ? AND d.team_no = ? AND d.day = ? AND d.in_lineup AND NOT d.attacked "
-				// Abgemeldete bleiben außen vor - sie haben Bescheid gesagt.
+				// Abgemeldete bleiben außen vor - sie haben Bescheid gesagt. Aber nur,
+				// wenn die Abmeldung schon läuft: wer sich ab nächster Woche
+				// abgemeldet hat, ist heute noch dran (wie MemberSignoff.isActive).
 				+ "AND NOT EXISTS (SELECT 1 FROM member_signoffs s WHERE s.player_tag = d.player_tag "
+				+ "                 AND s.start_date <= NOW() "
 				+ "                 AND (s.end_date IS NULL OR s.end_date > NOW()))";
 		try (PreparedStatement pstmt = Connection.getConnection().prepareStatement(sql)) {
 			pstmt.setString(1, season);
