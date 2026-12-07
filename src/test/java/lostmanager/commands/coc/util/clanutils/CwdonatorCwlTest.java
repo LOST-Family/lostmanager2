@@ -114,4 +114,46 @@ class CwdonatorCwlTest {
 		assertNull(cwdonator.cwlTagesaufstellung(WIR, liga("inWar",
 				List.of(List.of("#A6"), List.of("#A7"))), letzter::get, true));
 	}
+	/**
+	 * Event genau zum Tagesende (Dauer 0): Die API zeigt oft noch den alten Stand,
+	 * der Krieg, der gerade beginnt, steht noch als "preparation" da. Für den ist
+	 * Spenden zu spät – dann null, das Event fragt später nochmal.
+	 */
+	@Test
+	void eventNimmtKeinenKriegDerGleichBeginnt() {
+		long jetzt = java.time.Instant.parse("2026-12-07T12:00:00Z").toEpochMilli();
+		long frueh = jetzt + 5 * 60 * 1000;
+		Map<String, JSONObject> kriege = new HashMap<>();
+		kriege.put("#A2", krieg("inWar", seite(WIR, 1, 2, 3), seite("#Y")));
+		kriege.put("#A3", krieg("preparation", seite("#Z"), seite(WIR, 5, 1, 2)).put("startTime",
+				"20261207T120030.000Z"));
+		JSONObject l = liga("inWar", List.of(List.of("#A2"), List.of("#A3"), List.of("#0")));
+		assertNull(cwdonator.cwlTagesaufstellung(WIR, l, kriege::get, true, frueh));
+
+		// Nach dem Umschalten: #A3 läuft, #A4 ist neu in Vorbereitung und beginnt morgen
+		kriege.put("#A3", krieg("inWar", seite("#Z"), seite(WIR, 5, 1, 2)));
+		kriege.put("#A4", krieg("preparation", seite(WIR, 7, 3), seite("#V")).put("startTime",
+				"20261208T120000.000Z"));
+		l = liga("inWar", List.of(List.of("#A2"), List.of("#A3"), List.of("#A4")));
+		ArrayList<Player> a = cwdonator.cwlTagesaufstellung(WIR, l, kriege::get, true, frueh);
+		assertEquals(List.of(1, 2), plaetze(a));
+		assertEquals(WIR + "-7", a.get(1).getTag());
+
+		// Ohne Frist (Slash-Befehl, frühe Events) bleibt alles wie bisher
+		kriege.put("#A3", krieg("preparation", seite("#Z"), seite(WIR, 5, 1, 2)).put("startTime",
+				"20261207T120030.000Z"));
+		l = liga("inWar", List.of(List.of("#A2"), List.of("#A3"), List.of("#0")));
+		assertEquals(3, cwdonator.cwlTagesaufstellung(WIR, l, kriege::get, true).size());
+		// Fehlt startTime, wird nicht geraten
+		kriege.put("#A3", krieg("preparation", seite("#Z"), seite(WIR, 5, 1, 2)));
+		assertEquals(3, cwdonator.cwlTagesaufstellung(WIR, l, kriege::get, true, frueh).size());
+	}
+
+	@Test
+	void kriegsbeginnLiestApiFormat() {
+		assertEquals(java.time.Instant.parse("2026-12-08T12:00:00Z").toEpochMilli(),
+				cwdonator.kriegsbeginn(new JSONObject().put("startTime", "20261208T120000.000Z")));
+		assertNull(cwdonator.kriegsbeginn(new JSONObject()));
+		assertNull(cwdonator.kriegsbeginn(new JSONObject().put("startTime", "morgen")));
+	}
 }

@@ -1186,22 +1186,64 @@ public class ListeningEvent {
 		}
 	}
 
+	/**
+	 * Ein CWL-Spender-Event, das näher als das am Tagesende feuert, wartet aufs
+	 * Umschalten der API (siehe {@link #handleCWDonator}).
+	 */
+	static final long CWL_SPENDER_NAH_AM_ENDE_MS = TimeUnit.MINUTES.toMillis(15);
+	/** Ein Vorbereitungskrieg, der früher als das beginnt, ist zum Spenden zu spät. */
+	static final long CWL_SPENDER_MIN_VORLAUF_MS = TimeUnit.MINUTES.toMillis(5);
+
 	private void handleCWDonator(Clan clan) {
 		// Execute cwdonator command logic automatically
 		boolean cwl = getListeningType() == LISTENINGTYPE.CWLDAY;
-		String art = cwl ? "CWL" : "CW";
+		if (!cwl) {
+			cwDonatorAuslosen(clan, clan.getWarMemberList(), false);
+			return;
+		}
 		// In der CWL meldet /currentwar "notInWar"; gespendet wird für den Krieg in
 		// Vorbereitung (Wunsch Erik, LOST 8, 06.12.2026). Am letzten Tag gibt es keinen
 		// mehr, dann bleibt das Event still.
-		ArrayList<Player> originalList = cwl
-				? lostmanager.commands.coc.util.clanutils.cwdonator.cwlTagesaufstellung(clan.getTag(),
-						clan.getCWLJson(), Clan::getCWLDayJson, true)
-				: clan.getWarMemberList();
+		if (getDurationUntilEnd() < CWL_SPENDER_NAH_AM_ENDE_MS) {
+			// Genau zum Tagesende (Dauer 0) zeigt die API meist noch den alten Stand: Der
+			// Krieg, der jetzt beginnt, steht noch als "preparation" da, der neue
+			// Vorbereitungstag fehlt. Also nachfragen, bis er da ist (höchstens 30 min).
+			final long frist = System.currentTimeMillis() + CWL_PRUEFFRIST_MS;
+			final String clanTag = getClanTag();
+			lostmanager.Bot.activeVerificationTasks.incrementAndGet();
+			cwlNachpruefen(Executors.newSingleThreadScheduledExecutor(), CWL_PRUEF_ABSTAND_S, () -> {
+				Clan frisch = new Clan(clanTag);
+				ArrayList<Player> liste = cwlSpenderAufstellung(frisch);
+				if (liste != null) {
+					cwDonatorAuslosen(frisch, liste, true);
+					return true;
+				}
+				if (System.currentTimeMillis() >= frist) {
+					System.out.println("CWL-Spender " + clanTag + ": kein Krieg in Vorbereitung, nichts auszulosen");
+					return true;
+				}
+				return false;
+			});
+			System.out.println("CWL-Spender " + clanTag + ": Tagesende, warte aufs Umschalten der API");
+			return;
+		}
+		ArrayList<Player> liste = cwlSpenderAufstellung(clan);
+		if (liste == null) {
+			System.out.println("CWL-Spender " + getClanTag() + ": kein Krieg in Vorbereitung, nichts auszulosen");
+			return;
+		}
+		cwDonatorAuslosen(clan, liste, true);
+	}
 
+	private static ArrayList<Player> cwlSpenderAufstellung(Clan clan) {
+		return lostmanager.commands.coc.util.clanutils.cwdonator.cwlTagesaufstellung(clan.getTag(),
+				clan.getCWLJson(), Clan::getCWLDayJson, true,
+				System.currentTimeMillis() + CWL_SPENDER_MIN_VORLAUF_MS);
+	}
+
+	private void cwDonatorAuslosen(Clan clan, ArrayList<Player> originalList, boolean cwl) {
+		String art = cwl ? "CWL" : "CW";
 		if (originalList == null) {
-			if (cwl) {
-				System.out.println("CWL-Spender " + getClanTag() + ": kein Krieg in Vorbereitung, nichts auszulosen");
-			}
 			return; // Can't execute if no war members
 		}
 

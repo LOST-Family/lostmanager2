@@ -330,6 +330,19 @@ public class cwdonator extends ListenerAdapter {
 	 */
 	public static ArrayList<Player> cwlTagesaufstellung(String clanTag, org.json.JSONObject liga,
 			java.util.function.Function<String, org.json.JSONObject> kriegAbruf, boolean nurVorbereitung) {
+		return cwlTagesaufstellung(clanTag, liga, kriegAbruf, nurVorbereitung, 0L);
+	}
+
+	/**
+	 * Wie oben; mit {@code fruehesterStart} (Epoch-ms, 0 = egal) zählt ein Krieg in
+	 * Vorbereitung nur, wenn er erst danach beginnt. Grund: Feuert das Event genau zum
+	 * Tagesende (Dauer 0), hat die API oft noch nicht umgeschaltet – dann steht der
+	 * Krieg, der in diesem Moment beginnt, noch als „preparation“ da, und für den ist
+	 * Spenden zu spät. Dann null; der Aufrufer fragt ein paar Minuten später nochmal.
+	 */
+	public static ArrayList<Player> cwlTagesaufstellung(String clanTag, org.json.JSONObject liga,
+			java.util.function.Function<String, org.json.JSONObject> kriegAbruf, boolean nurVorbereitung,
+			long fruehesterStart) {
 		if (liga == null || !liga.has("rounds") || liga.isNull("rounds")) {
 			return null;
 		}
@@ -368,6 +381,12 @@ public class cwdonator extends ListenerAdapter {
 				if (nurVorbereitung && !kriegState.equals("preparation")) {
 					return null;
 				}
+				if (nurVorbereitung && fruehesterStart > 0) {
+					Long beginn = kriegsbeginn(krieg);
+					if (beginn != null && beginn <= fruehesterStart) {
+						return null;
+					}
+				}
 				org.json.JSONArray mitglieder = seite.optJSONArray("members");
 				if (mitglieder == null) {
 					return null;
@@ -393,6 +412,20 @@ public class cwdonator extends ListenerAdapter {
 			}
 		}
 		return null;
+	}
+
+	/** startTime eines CWL-Kriegs in Epoch-ms, null wenn sie fehlt oder unlesbar ist. */
+	static Long kriegsbeginn(org.json.JSONObject krieg) {
+		String roh = krieg.optString("startTime", "");
+		if (roh.isEmpty()) {
+			return null;
+		}
+		try {
+			return java.time.Instant.from(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss.SSS'Z'")
+					.withZone(java.time.ZoneOffset.UTC).parse(roh)).toEpochMilli();
+		} catch (java.time.DateTimeException e) {
+			return null;
+		}
 	}
 
 	private static boolean gleicherTag(String a, String b) {
