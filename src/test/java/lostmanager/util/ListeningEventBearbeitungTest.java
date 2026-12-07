@@ -303,4 +303,18 @@ class ListeningEventBearbeitungTest {
 					gespeichert.type + "/" + gespeichert.actionType + ": " + json);
 		}
 	}
+
+	/** cwdonator gibt es seit 07.12.2026 auch am CWL-Tag, filler weiter nur im CW. */
+	@Test
+	void cwdonatorAuchAmCwlTag() {
+		java.util.function.BiPredicate<String, String> jeder = (g, c) -> true;
+		Spec cwl = spec("cwlday", 82800000, "cwdonator");
+		cwl.useLists = 0;
+		cwl.excludeLeaders = 0;
+		// null = gültig
+		assertNull(ListeningEventService.validateKern(cwl, jeder));
+		assertNotNull(ListeningEventService.validateKern(spec("raid", 0, "cwdonator"), jeder));
+		assertNotNull(ListeningEventService.validateKern(spec("cwlday", 0, "filler"), jeder));
+		assertNull(ListeningEventService.validateKern(spec("cw", -1, "filler"), jeder));
+	}
 }

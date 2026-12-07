@@ -320,6 +320,16 @@ public class cwdonator extends ListenerAdapter {
 	 */
 	static ArrayList<Player> cwlTagesaufstellung(String clanTag, org.json.JSONObject liga,
 			java.util.function.Function<String, org.json.JSONObject> kriegAbruf) {
+		return cwlTagesaufstellung(clanTag, liga, kriegAbruf, false);
+	}
+
+	/**
+	 * Wie oben; mit {@code nurVorbereitung} gibt es am letzten Tag (kein Krieg mehr
+	 * in Vorbereitung) null statt des laufenden Kriegs. Das automatische Event
+	 * soll dann nichts auslosen – für einen laufenden Krieg ist es zu spät.
+	 */
+	public static ArrayList<Player> cwlTagesaufstellung(String clanTag, org.json.JSONObject liga,
+			java.util.function.Function<String, org.json.JSONObject> kriegAbruf, boolean nurVorbereitung) {
 		if (liga == null || !liga.has("rounds") || liga.isNull("rounds")) {
 			return null;
 		}
@@ -353,6 +363,9 @@ public class cwdonator extends ListenerAdapter {
 				}
 				String kriegState = krieg.optString("state", "");
 				if (!kriegState.equals("preparation") && !kriegState.equals("inWar")) {
+					return null;
+				}
+				if (nurVorbereitung && !kriegState.equals("preparation")) {
 					return null;
 				}
 				org.json.JSONArray mitglieder = seite.optJSONArray("members");

@@ -96,4 +96,22 @@ class CwdonatorCwlTest {
 				List.of(List.of("#A1"), List.of("#A2"))), kriege::get);
 		assertEquals(3, a.size());
 	}
+
+	/** Das automatische cwlday-Event: nur der Vorbereitungstag, am letzten Tag nichts. */
+	@Test
+	void eventNimmtNurDenVorbereitungstag() {
+		Map<String, JSONObject> kriege = new HashMap<>();
+		kriege.put("#A2", krieg("inWar", seite(WIR, 1, 2, 3), seite("#Y")));
+		kriege.put("#A3", krieg("preparation", seite("#Z"), seite(WIR, 5, 1, 2)));
+		ArrayList<Player> a = cwdonator.cwlTagesaufstellung(WIR, liga("inWar",
+				List.of(List.of("#A2"), List.of("#A3"))), kriege::get, true);
+		assertEquals(List.of(1, 2, 3), plaetze(a));
+		assertEquals(WIR + "-5", a.get(2).getTag());
+
+		Map<String, JSONObject> letzter = new HashMap<>();
+		letzter.put("#A6", krieg("warEnded", seite(WIR, 1, 2), seite("#X")));
+		letzter.put("#A7", krieg("inWar", seite("#X"), seite(WIR, 3, 7)));
+		assertNull(cwdonator.cwlTagesaufstellung(WIR, liga("inWar",
+				List.of(List.of("#A6"), List.of("#A7"))), letzter::get, true));
+	}
 }

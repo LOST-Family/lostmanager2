@@ -1188,9 +1188,20 @@ public class ListeningEvent {
 
 	private void handleCWDonator(Clan clan) {
 		// Execute cwdonator command logic automatically
-		ArrayList<Player> originalList = clan.getWarMemberList();
+		boolean cwl = getListeningType() == LISTENINGTYPE.CWLDAY;
+		String art = cwl ? "CWL" : "CW";
+		// In der CWL meldet /currentwar "notInWar"; gespendet wird für den Krieg in
+		// Vorbereitung (Wunsch Erik, LOST 8, 06.12.2026). Am letzten Tag gibt es keinen
+		// mehr, dann bleibt das Event still.
+		ArrayList<Player> originalList = cwl
+				? lostmanager.commands.coc.util.clanutils.cwdonator.cwlTagesaufstellung(clan.getTag(),
+						clan.getCWLJson(), Clan::getCWLDayJson, true)
+				: clan.getWarMemberList();
 
 		if (originalList == null) {
+			if (cwl) {
+				System.out.println("CWL-Spender " + getClanTag() + ": kein Krieg in Vorbereitung, nichts auszulosen");
+			}
 			return; // Can't execute if no war members
 		}
 
@@ -1208,7 +1219,7 @@ public class ListeningEvent {
 
 		if (warMemberList.isEmpty()) {
 			sendMessageToChannel(
-					"CW-Spender konnte nicht ausgelost werden: Es sind keine geeigneten Mitglieder verfügbar.");
+					art + "-Spender konnte nicht ausgelost werden: Es sind keine geeigneten Mitglieder verfügbar.");
 			return;
 		}
 
@@ -1235,12 +1246,13 @@ public class ListeningEvent {
 		ArrayList<lostmanager.util.Tuple<Integer, Integer>> currentmap = mappings.get(cwsize);
 
 		if (currentmap == null) {
-			sendMessageToChannel("CW-Donator kann nicht ausgeführt werden: Keine Zuordnung für Kriegsgröße " + cwsize);
+			sendMessageToChannel(art + "-Donator kann nicht ausgeführt werden: Keine Zuordnung für Kriegsgröße " + cwsize);
 			return;
 		}
 
 		StringBuilder message = new StringBuilder();
-		message.append("## CW-Spender (automatisch)\n\n");
+		message.append("## ").append(cwl ? "CWL-Spender für den nächsten Kriegstag" : "CW-Spender")
+				.append(" (automatisch)\n\n");
 		message.append("Folgende Mitglieder wurden zufällig als Spender ausgewählt:\n");
 		if (minTh != null) {
 			message.append("Mindest-Rathaus: ").append(minTh).append("\n");
@@ -1832,6 +1844,10 @@ public class ListeningEvent {
 
 	private void handleCWLDayEvent(Clan clan) {
 		if (!clan.isCWLActive()) {
+			return;
+		}
+		if (getActionType() == ACTIONTYPE.CWDONATOR) {
+			handleCWDonator(clan);
 			return;
 		}
 

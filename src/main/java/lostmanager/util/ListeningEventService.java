@@ -251,8 +251,11 @@ public final class ListeningEventService {
 			return Result.fehler("Die Dauer darf nicht negativ sein.", 400);
 		}
 
-		if ((s.actionType.equals("cwdonator") || s.actionType.equals("filler")) && !s.type.equals("cw")) {
-			return Result.fehler("CW Donator und Filler können nur bei Clan War Events verwendet werden!", 400);
+		if (s.actionType.equals("cwdonator") && !s.type.equals("cw") && !s.type.equals("cwlday")) {
+			return Result.fehler("CW Donator kann nur bei CW oder CWL-Day Events verwendet werden!", 400);
+		}
+		if (s.actionType.equals("filler") && !s.type.equals("cw")) {
+			return Result.fehler("Filler kann nur bei Clan War Events verwendet werden!", 400);
 		}
 		if ((s.actionType.equals("raidfails") || s.actionType.equals("raidfails_kickpoint"))
 				&& !s.type.equals("raid")) {

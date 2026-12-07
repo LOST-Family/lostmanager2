@@ -216,10 +216,16 @@ public class listeningevent extends ListenerAdapter {
 			return;
 		}
 
-		// Validate that cwdonator and filler are only used with CW type
-		if ((actionTypeStr.equals("cwdonator") || actionTypeStr.equals("filler")) && !type.equals("cw")) {
+		// cwdonator bei CW und CWL-Tag (Aufstellung des Vorbereitungstags), filler nur bei CW
+		if (actionTypeStr.equals("cwdonator") && !type.equals("cw") && !type.equals("cwlday")) {
 			event.replyEmbeds(MessageUtil.buildEmbed(title,
-					"CW Donator und Filler können nur bei Clan War Events verwendet werden!",
+					"CW Donator kann nur bei CW oder CWL-Day Events verwendet werden!",
+					MessageUtil.EmbedType.ERROR)).queue();
+			return;
+		}
+		if (actionTypeStr.equals("filler") && !type.equals("cw")) {
+			event.replyEmbeds(MessageUtil.buildEmbed(title,
+					"Filler kann nur bei Clan War Events verwendet werden!",
 					MessageUtil.EmbedType.ERROR)).queue();
 			return;
 		}
