@@ -230,7 +230,7 @@ Automatically adds kickpoints to players who violate rules.
 ### cwdonator
 Special action type for Clan War donor selection.
 
-**Availability:** CW (Clan War) events only
+**Availability:** CW (Clan War) and CWL Day events (since 07.12.2026). In CWL the event picks the war in preparation; with a duration under 15 min (e.g. 0 = end of day) it waits for the API to switch to the new preparation day (polls every 150 s, at most 30 min). On the last day it stays silent.
 
 **Behavior:**
 - Selects random players to donate during war
