@@ -109,7 +109,16 @@ public class cwdonator extends ListenerAdapter {
 
 			Clan clan = new Clan(clantag);
 
-			ArrayList<Player> originalList = clan.getWarMemberList();
+			// Privates Kriegslog: /currentwar liefert 403 (kein Krieg erkennbar). Die CWL-Wege
+			// (leaguegroup + Kriegstage) sind trotzdem abrufbar, also dorthin ausweichen.
+			ArrayList<Player> originalList;
+			boolean kriegsdatenFehlen = false;
+			try {
+				originalList = clan.getWarMemberList();
+			} catch (lostmanager.apiutil.ApiNichtErreichbarException e) {
+				originalList = null;
+				kriegsdatenFehlen = true;
+			}
 
 			if (originalList == null) {
 				// In der CWL meldet /currentwar "notInWar". Früher kam hier
@@ -120,7 +129,9 @@ public class cwdonator extends ListenerAdapter {
 				if (originalList == null) {
 					event.getHook()
 							.editOriginalEmbeds(MessageUtil.buildEmbed(title,
-									"Dieser Clan ist gerade nicht in einem Clankrieg oder in der Clankriegsliga.",
+									kriegsdatenFehlen
+											? "Die Kriegsdaten dieses Clans sind nicht abrufbar (privates Kriegslog oder API-Ausfall) und die Clankriegsliga läuft nicht."
+											: "Dieser Clan ist gerade nicht in einem Clankrieg oder in der Clankriegsliga.",
 									MessageUtil.EmbedType.ERROR))
 							.queue();
 					return;
