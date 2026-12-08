@@ -1202,37 +1202,53 @@ public class ListeningEvent {
 			return;
 		}
 		// In der CWL meldet /currentwar "notInWar"; gespendet wird für den Krieg in
-		// Vorbereitung (Wunsch Erik, LOST 8, 06.12.2026). Am letzten Tag gibt es keinen
-		// mehr, dann bleibt das Event still.
-		if (getDurationUntilEnd() < CWL_SPENDER_NAH_AM_ENDE_MS) {
-			// Genau zum Tagesende (Dauer 0) zeigt die API meist noch den alten Stand: Der
-			// Krieg, der jetzt beginnt, steht noch als "preparation" da, der neue
-			// Vorbereitungstag fehlt. Also nachfragen, bis er da ist (höchstens 30 min).
-			final long frist = System.currentTimeMillis() + CWL_PRUEFFRIST_MS;
-			final String clanTag = getClanTag();
-			lostmanager.Bot.activeVerificationTasks.incrementAndGet();
-			cwlNachpruefen(Executors.newSingleThreadScheduledExecutor(), CWL_PRUEF_ABSTAND_S, () -> {
-				Clan frisch = new Clan(clanTag);
-				ArrayList<Player> liste = cwlSpenderAufstellung(frisch);
-				if (liste != null) {
-					cwDonatorAuslosen(frisch, liste, true);
-					return true;
-				}
-				if (System.currentTimeMillis() >= frist) {
-					System.out.println("CWL-Spender " + clanTag + ": kein Krieg in Vorbereitung, nichts auszulosen");
-					return true;
-				}
-				return false;
-			});
-			System.out.println("CWL-Spender " + clanTag + ": Tagesende, warte aufs Umschalten der API");
-			return;
+		// Vorbereitung (Wunsch Erik, LOST 8, 06.12.2026).
+		if (getDurationUntilEnd() >= CWL_SPENDER_NAH_AM_ENDE_MS) {
+			ArrayList<Player> liste = cwlSpenderAufstellung(clan);
+			if (liste != null) {
+				cwDonatorAuslosen(clan, liste, true);
+				return;
+			}
+			// Kein passender Vorbereitungskrieg. Häufigster Fall: Vorlauf 1d feuert genau
+			// zum Beginn des Kampftags (Tagesende - 24 h), und der Vorbereitungskrieg des
+			// nächsten Tages legt die API erst Sekunden bis Minuten danach an (08.12.2026,
+			// Event 341: gefeuert 08:33:20, Krieg angelegt 08:33:26). Also nachfragen.
 		}
-		ArrayList<Player> liste = cwlSpenderAufstellung(clan);
-		if (liste == null) {
-			System.out.println("CWL-Spender " + getClanTag() + ": kein Krieg in Vorbereitung, nichts auszulosen");
-			return;
-		}
-		cwDonatorAuslosen(clan, liste, true);
+		// Genau zum Tagesende (Dauer 0) zeigt die API meist noch den alten Stand: Der
+		// Krieg, der jetzt beginnt, steht noch als "preparation" da, der neue
+		// Vorbereitungstag fehlt. Auch dann nachfragen, bis er da ist.
+		cwlSpenderNachfragen();
+	}
+
+	/** Steht im Kanal, wenn nach der Nachfrist kein Vorbereitungskrieg da ist. */
+	static final String CWL_SPENDER_KEIN_KRIEG = "CWL-Spender: Kein Krieg in Vorbereitung gefunden, nichts ausgelost "
+			+ "(am letzten CWL-Tag ist das normal).";
+
+	/**
+	 * Fragt alle {@link #CWL_PRUEF_ABSTAND_S} s nach, bis ein Vorbereitungskrieg da ist
+	 * (höchstens {@link #CWL_PRUEFFRIST_MS}); findet sich keiner – etwa am letzten Tag –,
+	 * sagt das Event das in seinem Kanal, statt still zu bleiben.
+	 */
+	private void cwlSpenderNachfragen() {
+		final long frist = System.currentTimeMillis() + CWL_PRUEFFRIST_MS;
+		final String clanTag = getClanTag();
+		lostmanager.Bot.activeVerificationTasks.incrementAndGet();
+		cwlNachpruefen(Executors.newSingleThreadScheduledExecutor(), CWL_PRUEF_ABSTAND_S, () -> {
+			Clan frisch = new Clan(clanTag);
+			ArrayList<Player> liste = cwlSpenderAufstellung(frisch);
+			if (liste != null) {
+				cwDonatorAuslosen(frisch, liste, true);
+				return true;
+			}
+			if (System.currentTimeMillis() >= frist) {
+				System.out.println("CWL-Spender " + clanTag + ": kein Krieg in Vorbereitung, nichts auszulosen");
+				sendMessageToChannel(CWL_SPENDER_KEIN_KRIEG);
+				return true;
+			}
+			return false;
+		});
+		System.out.println("CWL-Spender " + clanTag + ": noch kein Krieg in Vorbereitung, frage bis zu "
+				+ TimeUnit.MILLISECONDS.toMinutes(CWL_PRUEFFRIST_MS) + " min nach");
 	}
 
 	private static ArrayList<Player> cwlSpenderAufstellung(Clan clan) {
