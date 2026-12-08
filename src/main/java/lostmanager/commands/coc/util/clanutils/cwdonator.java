@@ -234,7 +234,7 @@ public class cwdonator extends ListenerAdapter {
 			String input = event.getFocusedOption().getValue();
 
 			if (focused.equals("clan")) {
-				List<Command.Choice> choices = DBManager.getClansAutocomplete(input);
+				List<Command.Choice> choices = DBManager.getClansAutocompleteWithSideclans(input);
 
 				event.replyChoices(choices).queue(_ -> {
 				}, _ -> {
