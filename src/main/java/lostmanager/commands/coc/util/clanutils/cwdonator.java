@@ -459,8 +459,9 @@ public class cwdonator extends ListenerAdapter {
 		try {
 			// Check if lists exist
 			String checkSql = "SELECT list_a, list_b FROM cwdonator_lists WHERE clan_tag = ?";
-			try (Connection conn = lostmanager.dbutil.Connection.getConnection();
-					PreparedStatement stmt = conn.prepareStatement(checkSql)) {
+			// Geteilte Verbindung des ganzen Bots: nie schließen (nur die Statements).
+			Connection conn = lostmanager.dbutil.Connection.getConnection();
+			try (PreparedStatement stmt = conn.prepareStatement(checkSql)) {
 				stmt.setString(1, clanTag);
 				ResultSet rs = stmt.executeQuery();
 
@@ -537,7 +538,9 @@ public class cwdonator extends ListenerAdapter {
 	 */
 	private Player pickPlayerFromListA(String clanTag, ArrayList<Player> warMemberList, Tuple<Integer, Integer> map,
 			boolean excludeLeaders, Integer minTh) {
-		try (Connection conn = lostmanager.dbutil.Connection.getConnection()) {
+		try {
+			// Geteilte Verbindung des ganzen Bots: nie schließen (nur die Statements).
+			Connection conn = lostmanager.dbutil.Connection.getConnection();
 			// Get current lists
 			String selectSql = "SELECT list_a, list_b FROM cwdonator_lists WHERE clan_tag = ?";
 			ArrayList<String> listA = new ArrayList<>();
