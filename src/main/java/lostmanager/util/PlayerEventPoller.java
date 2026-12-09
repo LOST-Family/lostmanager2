@@ -55,8 +55,8 @@ public class PlayerEventPoller {
 	private static void pollSafely() {
 		try {
 			poll();
-		} catch (final Exception e) {
-			System.err.println("Error in player event polling: " + e.getMessage());
+		} catch (final Throwable e) { // auch Error: sonst endet der Takt still (Review 09.12.2026)
+			System.err.println("Error in player event polling: " + e);
 		}
 	}
 
