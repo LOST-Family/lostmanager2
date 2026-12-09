@@ -258,10 +258,13 @@ public class JsonUploadServer {
 				ZonedDateTime now = ZonedDateTime.now(ZoneId.of("Europe/Berlin"));
 				Timestamp timestamp = Timestamp.from(now.toInstant());
 
-				String sql = "INSERT INTO userjsons (userid, tag, json, timestamp) " +
-						"VALUES (?, ?, ?::jsonb, ?) " +
-						"ON CONFLICT (userid, tag) DO UPDATE SET json = EXCLUDED.json, timestamp = EXCLUDED.timestamp";
-				DBUtil.executeUpdate(sql, userId, tag, jsonData, timestamp);
+				if (!speichern(userId, tag, jsonData, timestamp)) {
+					// Review 09.12.2026: vorher Erfolg + Link verbrannt, obwohl nichts gespeichert war
+					// (DB-Aussetzer, oder \u0000 im JSON, das jsonb ablehnt). Link bleibt gültig.
+					sendJsonResponse(exchange, 500,
+							"{\"success\":false,\"message\":\"Could not save the data, please try again\"}");
+					return;
+				}
 
 				// Invalidate session after successful upload
 				invalidateSession(sessionKey);
@@ -279,6 +282,15 @@ public class JsonUploadServer {
 				sendJsonResponse(exchange, 400, errorResponse.toString());
 			}
 		}
+	}
+
+	/** Speichert das JSON (UPSERT); false, wenn die Datenbank nichts geschrieben hat. */
+	static boolean speichern(String userId, String tag, String jsonData, Timestamp timestamp) {
+		String sql = "INSERT INTO userjsons (userid, tag, json, timestamp) " +
+				"VALUES (?, ?, ?::jsonb, ?) " +
+				"ON CONFLICT (userid, tag) DO UPDATE SET json = EXCLUDED.json, timestamp = EXCLUDED.timestamp";
+		lostmanager.util.Tuple<Long, Integer> ergebnis = DBUtil.executeUpdate(sql, userId, tag, jsonData, timestamp);
+		return ergebnis != null && ergebnis.getSecond() != null && ergebnis.getSecond() > 0;
 	}
 
 	/**

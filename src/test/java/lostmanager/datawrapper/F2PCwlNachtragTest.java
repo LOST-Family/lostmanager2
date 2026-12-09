@@ -18,9 +18,9 @@ import lostmanager.dbutil.DBUtil;
  * Gegen die WEGWERF-Datenbank (LEGEND_TEST_DB_URL, muss "legendtest" im Namen
  * tragen – nie die echte). Überspringt sich ohne.
  */
-class F2PCwlNachtragTest {
+public class F2PCwlNachtragTest {
 
-	static boolean verbinden() {
+	public static boolean verbinden() {
 		String url = System.getenv("LEGEND_TEST_DB_URL");
 		if (url == null || !url.contains("legendtest")) {
 			return false;

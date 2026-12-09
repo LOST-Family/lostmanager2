@@ -200,9 +200,11 @@ public class ManagementApiHandler implements HttpHandler {
 			return error("Player is already in a clan", 400);
 		}
 
-		DBUtil.executeUpdate(
+		if (!geschrieben(DBUtil.executeUpdate(
 				"INSERT INTO clan_members (player_tag, clan_tag, clan_role, joined_at) VALUES (?, ?, ?, NOW())",
-				playerTag, clanTag, role);
+				playerTag, clanTag, role))) {
+			return error("Database write failed", 500);
+		}
 
 		JSONObject response = new JSONObject();
 		response.put("success", true);
@@ -291,7 +293,12 @@ public class ManagementApiHandler implements HttpHandler {
 				}
 			}
 		} catch (SQLException e) {
+			// Review 09.12.2026: ohne alte Rolle fielen die Anführer-/Vize-Prüfungen unten weg.
 			e.printStackTrace();
+			return error("Database read failed", 500);
+		}
+		if (oldRole == null) {
+			return error("Player is not in a clan", 400);
 		}
 
 		// Check permission to modify current role
@@ -311,7 +318,10 @@ public class ManagementApiHandler implements HttpHandler {
 			return error("Must be admin or leader to modify a coleader", 403);
 		}
 
-		DBUtil.executeUpdate("UPDATE clan_members SET clan_role = ? WHERE player_tag = ?", role, playerTag);
+		if (!geschrieben(DBUtil.executeUpdate("UPDATE clan_members SET clan_role = ? WHERE player_tag = ?", role,
+				playerTag))) {
+			return error("Database write failed", 500);
+		}
 
 		JSONObject response = new JSONObject();
 		response.put("success", true);
@@ -383,6 +393,11 @@ public class ManagementApiHandler implements HttpHandler {
 			return error("Player is not in a clan", 400);
 		}
 
+		if (role == null) {
+			// getRoleDB liefert bei SQL-Fehler null – dann fielen die Prüfungen unten weg.
+			return error("Database read failed", 500);
+		}
+
 		String clanTag = playerclan.getTag();
 		User user = new User(discordUserId);
 		if (!user.isColeaderOrHigherInClan(clanTag)) {
@@ -397,7 +412,9 @@ public class ManagementApiHandler implements HttpHandler {
 			return error("Must be admin or leader to remove a coleader", 403);
 		}
 
-		DBUtil.executeUpdate("DELETE FROM clan_members WHERE player_tag = ?", playerTag);
+		if (!geschrieben(DBUtil.executeUpdate("DELETE FROM clan_members WHERE player_tag = ?", playerTag))) {
+			return error("Database write failed", 500);
+		}
 		MemberSignoff.remove(playerTag);
 
 		JSONObject response = new JSONObject();
@@ -470,6 +487,9 @@ public class ManagementApiHandler implements HttpHandler {
 			return error("Missing required fields: discordUserId, playerTag, reason, amount", 400);
 		}
 		int amount = json.getInt("amount");
+		if (reason.length() > lostmanager.dbutil.DBManager.GRUND_MAX) {
+			return error("Reason too long (max " + lostmanager.dbutil.DBManager.GRUND_MAX + " characters)", 400);
+		}
 
 		if (date == null) {
 			date = LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy"));
@@ -559,6 +579,9 @@ public class ManagementApiHandler implements HttpHandler {
 
 		int id = json.getInt("id");
 		int amount = json.getInt("amount");
+		if (reason.length() > lostmanager.dbutil.DBManager.GRUND_MAX) {
+			return error("Reason too long (max " + lostmanager.dbutil.DBManager.GRUND_MAX + " characters)", 400);
+		}
 
 		Kickpoint kp = new Kickpoint(id);
 		if (kp.getDescription() == null) {
@@ -637,7 +660,9 @@ public class ManagementApiHandler implements HttpHandler {
 			return error("Insufficient permissions - must be coleader or higher in the clan", 403);
 		}
 
-		DBUtil.executeUpdate("DELETE FROM kickpoints WHERE id = ?", id);
+		if (!geschrieben(DBUtil.executeUpdate("DELETE FROM kickpoints WHERE id = ?", id))) {
+			return error("Database write failed", 500);
+		}
 
 		JSONObject response = new JSONObject();
 		response.put("success", true);
@@ -672,14 +697,18 @@ public class ManagementApiHandler implements HttpHandler {
 			return error("Clan not found", 404);
 		}
 
+		Tuple<Long, Integer> geschrieben;
 		if (c.getDaysKickpointsExpireAfter() == null) {
-			DBUtil.executeUpdate(
+			geschrieben = DBUtil.executeUpdate(
 					"INSERT INTO clan_settings (clan_tag, max_kickpoints, kickpoints_expire_after_days, min_season_wins) VALUES (?, ?, ?, ?)",
 					clanTag, maxKickpoints, kickpointsExpireAfterDays, minSeasonWins);
 		} else {
-			DBUtil.executeUpdate(
+			geschrieben = DBUtil.executeUpdate(
 					"UPDATE clan_settings SET max_kickpoints = ?, kickpoints_expire_after_days = ?, min_season_wins = ? WHERE clan_tag = ?",
 					maxKickpoints, kickpointsExpireAfterDays, minSeasonWins, clanTag);
+		}
+		if (!geschrieben(geschrieben)) {
+			return error("Database write failed", 500);
 		}
 
 		JSONObject response = new JSONObject();
@@ -754,8 +783,10 @@ public class ManagementApiHandler implements HttpHandler {
 			return error("Kickpoint reason not found", 404);
 		}
 
-		DBUtil.executeUpdate("UPDATE kickpoint_reasons SET amount = ? WHERE name = ? AND clan_tag = ?",
-				amount, reason, clanTag);
+		if (!geschrieben(DBUtil.executeUpdate("UPDATE kickpoint_reasons SET amount = ? WHERE name = ? AND clan_tag = ?",
+				amount, reason, clanTag))) {
+			return error("Database write failed", 500);
+		}
 
 		JSONObject response = new JSONObject();
 		response.put("success", true);
@@ -787,7 +818,10 @@ public class ManagementApiHandler implements HttpHandler {
 			return error("Kickpoint reason not found", 404);
 		}
 
-		DBUtil.executeUpdate("DELETE FROM kickpoint_reasons WHERE name = ? AND clan_tag = ?", reason, clanTag);
+		if (!geschrieben(
+				DBUtil.executeUpdate("DELETE FROM kickpoint_reasons WHERE name = ? AND clan_tag = ?", reason, clanTag))) {
+			return error("Database write failed", 500);
+		}
 
 		JSONObject response = new JSONObject();
 		response.put("success", true);
@@ -833,8 +867,10 @@ public class ManagementApiHandler implements HttpHandler {
 			e.printStackTrace();
 		}
 
-		DBUtil.executeUpdate("INSERT INTO players (coc_tag, discord_id, name) VALUES (?, ?, ?)",
-				playerTag, targetUserId, playername);
+		if (!geschrieben(DBUtil.executeUpdate("INSERT INTO players (coc_tag, discord_id, name) VALUES (?, ?, ?)",
+				playerTag, targetUserId, playername))) {
+			return error("Database write failed", 500);
+		}
 
 		try {
 			Player player = new Player(playerTag);
@@ -877,7 +913,10 @@ public class ManagementApiHandler implements HttpHandler {
 			return error("Player is not linked. Use link instead.", 400);
 		}
 
-		DBUtil.executeUpdate("UPDATE players SET discord_id = ? WHERE coc_tag = ?", targetUserId, playerTag);
+		if (!geschrieben(
+				DBUtil.executeUpdate("UPDATE players SET discord_id = ? WHERE coc_tag = ?", targetUserId, playerTag))) {
+			return error("Database write failed", 500);
+		}
 
 		JSONObject response = new JSONObject();
 		response.put("success", true);
@@ -906,7 +945,9 @@ public class ManagementApiHandler implements HttpHandler {
 			return error("Player is still in a clan. Remove from clan first.", 400);
 		}
 
-		DBUtil.executeUpdate("DELETE FROM players WHERE coc_tag = ?", playerTag);
+		if (!geschrieben(DBUtil.executeUpdate("DELETE FROM players WHERE coc_tag = ?", playerTag))) {
+			return error("Database write failed", 500);
+		}
 
 		JSONObject response = new JSONObject();
 		response.put("success", true);
@@ -1216,6 +1257,15 @@ public class ManagementApiHandler implements HttpHandler {
 		response.put("message", "Listening Event gelöscht");
 		response.put("id", id);
 		return response;
+	}
+
+	/**
+	 * Review 09.12.2026: DBUtil.executeUpdate schluckt SQL-Fehler und liefert null.
+	 * Die Handler meldeten trotzdem Erfolg und änderten danach Discord-Rollen
+	 * (Rollen weg, Mitglied aber noch in der DB). Null oder 0 Zeilen = nicht geschrieben.
+	 */
+	static boolean geschrieben(Tuple<Long, Integer> ergebnis) {
+		return ergebnis != null && ergebnis.getSecond() != null && ergebnis.getSecond() > 0;
 	}
 
 	private JSONObject error(String message, int statusCode) {
