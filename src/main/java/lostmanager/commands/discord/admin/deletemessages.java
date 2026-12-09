@@ -57,6 +57,12 @@ public class deletemessages extends ListenerAdapter {
 
 			if (hasAmount) {
 				int amount = amountOption.getAsInt();
+				if (amount < 1) {
+					// takeAsync(<0) warf synchron außerhalb von exceptionally: ewiges „denkt nach…“
+					event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
+							"amount muss mindestens 1 sein.", MessageUtil.EmbedType.ERROR)).queue();
+					return;
+				}
 				int fetchAmount = amount + 1;
 
 				channel.getIterableHistory().takeAsync(fetchAmount).thenAccept(messages -> {
