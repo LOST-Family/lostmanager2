@@ -466,4 +466,27 @@ class LegendDatenbankTest {
 		assertEquals(s1, DBUtil.getValueFromSQL("SELECT saison FROM legend_tageswert WHERE player_tag='#B' AND legend_tag=?",
 				Long.class, d30));
 	}
+
+	@Test
+	void gescheiterterPostWirdFreigegeben() {
+		// Review 09.12.2026: ohne gesendete Nachricht blieb der Anspruch stehen, die
+		// Meldung galt für immer als gepostet.
+		assertTrue(LegendWertung.markieren("perfectday", "2026-12-09", null));
+		assertTrue(LegendWertung.gemeldet("perfectday", "2026-12-09"));
+		LegendWertung.anspruchFreigeben("perfectday", "2026-12-09");
+		assertFalse(LegendWertung.gemeldet("perfectday", "2026-12-09"));
+		assertTrue(LegendWertung.markieren("perfectday", "2026-12-09", null), "nächster Takt darf neu beanspruchen");
+		// Ein wirklich geposteter Anspruch wird nie freigegeben.
+		assertTrue(LegendWertung.markieren("perfectday", "2026-12-10", "123"));
+		LegendWertung.anspruchFreigeben("perfectday", "2026-12-10");
+		assertTrue(LegendWertung.gemeldet("perfectday", "2026-12-10"));
+	}
+
+	@Test
+	void trophyhuntBerechtigteLiestDatenbank() {
+		DBUtil.executeUpdate("INSERT INTO players (coc_tag, discord_id, name) VALUES ('#B', '733857906117574717', 'B')");
+		LegendWertung.buchen("#B", "B", LegendRegeln.LIGA_2, SAISON, Map.of(T16, 40), 1, 0, false);
+		java.util.Set<String> ids = LegendWertung.trophyhuntBerechtigte();
+		assertNotNull(ids, "null nur bei SQL-Fehler – dann kein Abgleich");
+	}
 }
