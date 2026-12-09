@@ -52,8 +52,16 @@ public class reactionsrole extends ListenerAdapter {
 			}
 
 			String messagelink = messagelinkOption.getAsString();
-			String messageId = messagelink.split("/")[messagelink.split("/").length - 1];
-			String channelId = messagelink.split("/")[messagelink.split("/").length - 2];
+			// Wie /checkreacts: nur die Nachrichten-ID (ohne „/“) warf vorher eine
+			// ArrayIndexOutOfBounds im Thread – „denkt nach…“ für immer (Review 09.12.2026).
+			String[] linkTeile = zerlegeLink(messagelink);
+			if (linkTeile == null) {
+				event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
+						"Ungültiger Message-Link.", MessageUtil.EmbedType.ERROR)).queue();
+				return;
+			}
+			String channelId = linkTeile[0];
+			String messageId = linkTeile[1];
 			String emoji = emojiOption.getAsString();
 			Role role = roleOption.getAsRole();
 			Guild guild = role.getGuild();
@@ -168,6 +176,26 @@ public class reactionsrole extends ListenerAdapter {
 
 		}, "ReactionsroleCommand-" + event.getUser().getId()).start();
 
+	}
+
+	/**
+	 * Zerlegt einen Discord-Nachrichtenlink in {Kanal-ID, Nachrichten-ID}; {@code null},
+	 * wenn die letzten beiden Teile keine Snowflakes sind.
+	 */
+	static String[] zerlegeLink(String link) {
+		if (link == null) {
+			return null;
+		}
+		String[] teile = link.trim().split("/");
+		if (teile.length < 2) {
+			return null;
+		}
+		String kanal = teile[teile.length - 2];
+		String nachricht = teile[teile.length - 1];
+		if (!kanal.matches("\\d{15,20}") || !nachricht.matches("\\d{15,20}")) {
+			return null;
+		}
+		return new String[] { kanal, nachricht };
 	}
 
 	private void checkAndSendResponse(SlashCommandInteractionEvent event, String title, String emoji,

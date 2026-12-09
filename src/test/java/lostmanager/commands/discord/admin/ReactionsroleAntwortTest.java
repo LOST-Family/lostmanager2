@@ -41,4 +41,16 @@ class ReactionsroleAntwortTest {
 		assertDoesNotThrow(() -> new EmbedBuilder().setDescription(t).build());
 		assertTrue(t.length() <= 4096);
 	}
+
+	@Test
+	void linkZerlegen() {
+		// Review 09.12.2026: nur die ID warf vorher AIOOBE im Thread (keine Antwort).
+		assertNull(reactionsrole.zerlegeLink("1234567890123456789"));
+		assertNull(reactionsrole.zerlegeLink(""));
+		assertNull(reactionsrole.zerlegeLink(null));
+		assertNull(reactionsrole.zerlegeLink("https://discord.com/channels/abc/def"));
+		String[] t = reactionsrole.zerlegeLink(
+				" https://discord.com/channels/733857906117574717/1547314036646084628/1547314036646084629 ");
+		assertArrayEquals(new String[] { "1547314036646084628", "1547314036646084629" }, t);
+	}
 }
