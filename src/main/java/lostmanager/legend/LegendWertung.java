@@ -1286,7 +1286,13 @@ public final class LegendWertung {
 		return n != null && n > 0;
 	}
 
-	private static boolean markieren(String art, String schluessel, String nachrichten) {
+	/** Nimmt einen Anspruch zurück, unter dem nichts gepostet wurde. */
+	static void anspruchFreigeben(String art, String schluessel) {
+		DBUtil.executeUpdate("DELETE FROM legend_meldung WHERE art = ? AND schluessel = ? AND nachrichten IS NULL",
+				art, schluessel);
+	}
+
+	static boolean markieren(String art, String schluessel, String nachrichten) {
 		var r = DBUtil.executeUpdate("INSERT INTO legend_meldung (art, schluessel, nachrichten) VALUES (?,?,?) "
 				+ "ON CONFLICT DO NOTHING", art, schluessel, nachrichten);
 		return r != null && r.getSecond() != null && r.getSecond() > 0;
@@ -1330,6 +1336,16 @@ public final class LegendWertung {
 				System.err.println("Perfect Day / Trophy Hunt: Post " + art + " " + schluessel + " gescheitert: " + e);
 				break;
 			}
+		}
+		if (ids.isEmpty()) {
+			// Nichts ging raus (Discord-Störung): Anspruch zurücknehmen, sonst galt die
+			// Meldung für immer als gepostet – Tagespost weg, bei der Hunt-Auswertung
+			// auch der Sieger-Eintrag und damit die Vormonats-Sperre (Review 09.12.2026).
+			// Der nächste Takt versucht es erneut.
+			anspruchFreigeben(art, schluessel);
+			System.err.println("Perfect Day / Trophy Hunt: " + art + " " + schluessel
+					+ " nicht gepostet, nächster Takt versucht es erneut");
+			return false;
 		}
 		DBUtil.executeUpdate("UPDATE legend_meldung SET nachrichten = ? WHERE art = ? AND schluessel = ?",
 				String.join(",", ids), art, schluessel);
@@ -1376,10 +1392,22 @@ public final class LegendWertung {
 	 * Legend II sind – ohne die Ausnahmen aus TROPHYHUNT_ROLLE_AUSNAHMEN.
 	 */
 	static Set<String> trophyhuntBerechtigte() {
-		Set<String> ids = new HashSet<>(DBUtil.getArrayListFromSQL(
+		// Eigene Abfrage statt DBUtil.getArrayListFromSQL: das liefert bei SQL-Fehler eine
+		// leere Liste, und rolleAbgleichen nahm daraufhin JEDEM die Rolle (Review 09.12.2026).
+		Set<String> ids = new HashSet<>();
+		try (PreparedStatement ps = Connection.getConnection().prepareStatement(
 				"SELECT DISTINCT p.discord_id FROM players p JOIN legend_spieler l ON l.player_tag = p.coc_tag "
-						+ "WHERE l.liga = ? AND l.gesehen > now() - interval '6 hours' AND p.discord_id IS NOT NULL",
-				String.class, LegendRegeln.LIGA_2));
+						+ "WHERE l.liga = ? AND l.gesehen > now() - interval '6 hours' AND p.discord_id IS NOT NULL")) {
+			ps.setString(1, LegendRegeln.LIGA_2);
+			try (ResultSet rs = ps.executeQuery()) {
+				while (rs.next()) {
+					ids.add(rs.getString(1));
+				}
+			}
+		} catch (SQLException e) {
+			System.err.println("Trophyhunt-Rolle: Berechtigte nicht lesbar: " + e.getMessage());
+			return null;
+		}
 		ids.removeAll(ROLLEN_AUSNAHMEN);
 		return ids;
 	}
@@ -1406,6 +1434,10 @@ public final class LegendWertung {
 			return;
 		}
 		Set<String> soll = nurAusnahmen ? Set.of() : trophyhuntBerechtigte();
+		if (soll == null) {
+			letzterRollenabgleich = Instant.EPOCH; // nächster Takt versucht es erneut
+			return;
+		}
 		List<Member> weg = new ArrayList<>();
 		Set<String> haben = new HashSet<>();
 		for (Member m : guild.getMembersWithRoles(rolle)) {
