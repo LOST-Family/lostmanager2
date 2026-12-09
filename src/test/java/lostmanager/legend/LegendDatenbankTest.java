@@ -424,4 +424,46 @@ class LegendDatenbankTest {
 		assertTrue(text.contains("Glückwunsch an **Anna**"), text);
 		assertFalse(text.contains("Gleichstand"), text);
 	}
+
+	/**
+	 * Review 09.12.2026: Angriffe zwischen 05:00 UTC des ersten Tages der neuen Saison
+	 * und dem Umschalten der API wurden mit der ALTEN Saison gebucht (die API nennt sie
+	 * noch). Der Tag fehlte dann dauerhaft in der neuen Season-Wertung, der Abschluss
+	 * hielt ihn für den letzten Tag der alten Saison (kam einen Tag zu spät und zählte
+	 * dessen Punkte in den alten Endstand).
+	 */
+	@Test
+	void saisonwechselNimmtFruehGebuchtenTagMit() {
+		long s1 = SAISON, s2 = 1796014800L; // Season 2 ab 30.11.2026 05:00 UTC
+		LocalDate d29 = LocalDate.of(2026, 11, 29), d30 = LocalDate.of(2026, 11, 30);
+		DBUtil.executeUpdate("INSERT INTO players (coc_tag, discord_id, name) VALUES ('#A', '100001', 'Anna'), "
+				+ "('#B', '100002', 'Bert')");
+		LegendWertung.buchen("#A", "Anna", LegendRegeln.LIGA_1, s1, Map.of(d29, 300), 8, 0, false);
+		LegendWertung.buchen("#B", "Bert", LegendRegeln.LIGA_1, s1, Map.of(d29, 320), 8, 0, false);
+		// 05:01 UTC am 30.11.: API zeigt noch Season 1, Anna greift an.
+		LegendWertung.buchen("#A", "Anna", LegendRegeln.LIGA_1, s1, Map.of(d30, 80), 2, 0, false);
+		// Bert ist für den 30.11. von Hand korrigiert: bleibt, wie es ist.
+		LegendWertung.buchen("#B", "Bert", LegendRegeln.LIGA_1, s1, Map.of(d30, 40), 1, 0, false);
+		DBUtil.executeUpdate("UPDATE legend_tageswert SET quelle = 'korrektur' WHERE player_tag = '#B' AND legend_tag = ?", d30);
+		DBUtil.executeUpdate("INSERT INTO legend_beobachtung (player_tag, liga, saison, pokale, zeit) VALUES "
+				+ "('#A', ?, ?, 5000, now()), ('#B', ?, ?, 5000, now())", LegendRegeln.LIGA_1, s2, LegendRegeln.LIGA_1, s2);
+		DBUtil.executeUpdate("INSERT INTO legend_meldung (art, schluessel, nachrichten) VALUES ('perfectday', '2026-11-29', '1')");
+
+		// Abschluss: letzter Tag der alten Saison ist der 29.11., auch wenn noch Zeilen hängen.
+		assertArrayEquals(new long[] { s1, s2, d29.toEpochDay() },
+				LegendWertung.saisonAbschlussFaellig(Instant.parse("2026-11-30T05:20:00Z"), false));
+
+		// Wechsel erkannt: Annas 30.11. wandert in Season 2, der 29.11. bleibt.
+		LegendWertung.saisonNachziehen("#A", LegendRegeln.LIGA_1, s1, s2);
+		assertEquals(s2, DBUtil.getValueFromSQL("SELECT saison FROM legend_tageswert WHERE player_tag='#A' AND legend_tag=?",
+				Long.class, d30));
+		assertEquals(s1, DBUtil.getValueFromSQL("SELECT saison FROM legend_tageswert WHERE player_tag='#A' AND legend_tag=?",
+				Long.class, d29));
+		assertTrue(LegendWertung.perfectDayRanglisteRoh(s2, d30, "", LegendRegeln.Bonus.KEINER).stream()
+				.anyMatch(r -> r.tag().equals("#A") && r.gesamt() == 8), "Annas 30.11. fehlt in Season 2");
+		// Korrektur fasst der Bot nicht an.
+		LegendWertung.saisonNachziehen("#B", LegendRegeln.LIGA_1, s1, s2);
+		assertEquals(s1, DBUtil.getValueFromSQL("SELECT saison FROM legend_tageswert WHERE player_tag='#B' AND legend_tag=?",
+				Long.class, d30));
+	}
 }
