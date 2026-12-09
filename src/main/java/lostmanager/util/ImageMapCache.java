@@ -32,6 +32,16 @@ public class ImageMapCache {
   private static long cachedAtMillis;
 
   /**
+   * Review 09.12.2026: ein gescheiterter Download wurde nicht gemerkt, jeder weitere
+   * Aufruf (je Teilnehmer eines Roster-Embeds, im JDA-Event-Thread) versuchte es mit
+   * 2 x 10 s Zeitlimit neu. Nach einem Fehlschlag eine Minute lang nicht erneut.
+   */
+  static final long FEHLSCHLAG_PAUSE_MILLIS = 60 * 1000L;
+  private static long fehlschlagMillis;
+  static java.util.function.Supplier<JSONObject> lader = ImageMapCache::downloadFullMap;
+  static java.util.function.LongSupplier uhr = System::currentTimeMillis;
+
+  /**
    * Return the cached map, downloading it when it is missing or stale.
    *
    * Synchronized on purpose: when a stats page renders, many lookups arrive at
@@ -41,17 +51,22 @@ public class ImageMapCache {
    * @return JSONObject containing the full image map or null if fetch fails
    */
   private static synchronized JSONObject fetchFullMap() {
-    long now = System.currentTimeMillis();
+    long now = uhr.getAsLong();
     if (cachedMap != null && now - cachedAtMillis < CACHE_TTL_MILLIS) {
       return cachedMap;
     }
+    if (fehlschlagMillis != 0 && now - fehlschlagMillis < FEHLSCHLAG_PAUSE_MILLIS) {
+      return cachedMap;
+    }
 
-    JSONObject freshMap = downloadFullMap();
+    JSONObject freshMap = lader.get();
     if (freshMap != null) {
       cachedMap = freshMap;
       cachedAtMillis = now;
+      fehlschlagMillis = 0;
       return freshMap;
     }
+    fehlschlagMillis = now;
 
     // GitHub unreachable: an outdated map still renders icons, null renders none.
     return cachedMap;
@@ -63,6 +78,12 @@ public class ImageMapCache {
   public static synchronized void invalidate() {
     cachedMap = null;
     cachedAtMillis = 0L;
+    fehlschlagMillis = 0L;
+  }
+
+  /** Nur für Tests: die ganze Karte über den Cache. */
+  static JSONObject karteFuerTest() {
+    return fetchFullMap();
   }
 
   /**
