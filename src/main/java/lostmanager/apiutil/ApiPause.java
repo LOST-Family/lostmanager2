@@ -54,14 +54,15 @@ public final class ApiPause {
 		return bis.get() != 0;
 	}
 
-	/** Eine Abfrage hat alle Wiederholungen mit einem 5xx verbraucht. */
+	/** Eine Abfrage hat alle Wiederholungen mit einem 5xx (oder Netzfehler: -1) verbraucht. */
 	public synchronized void ausfall(int status) {
 		long jetzt = uhr.getAsLong();
 		bis.set(jetzt + PAUSE_MS);
 		if (seit == 0) {
 			seit = jetzt;
-			System.err.println("CoC-API antwortet mit HTTP " + status
-					+ " (Wartung?) - Abfragen pausieren, Probe alle " + (PAUSE_MS / 1000) + " s");
+			System.err.println((status < 0 ? "CoC-API nicht erreichbar (Netz/Zeitüberschreitung)"
+					: "CoC-API antwortet mit HTTP " + status + " (Wartung?)")
+					+ " - Abfragen pausieren, Probe alle " + (PAUSE_MS / 1000) + " s");
 		}
 	}
 
