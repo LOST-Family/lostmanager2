@@ -131,7 +131,7 @@ public class RestApiServer {
 
                 String json = objectMapper.writeValueAsString(list);
                 sendJsonResponse(exchange, 200, json);
-            } catch (IOException | SQLException e) {
+            } catch (Exception e) { // auch RuntimeException: sonst Verbindung ohne Antwort (Review 09.12.2026)
                 handleException(exchange, "SideclansHandler", e);
             }
         }
@@ -188,7 +188,7 @@ public class RestApiServer {
                 String json = objectMapper.writeValueAsString(clans);
                 sendJsonResponse(exchange, 200, json);
 
-            } catch (IOException e) {
+            } catch (Exception e) { // auch RuntimeException, etwa ApiNichtErreichbarException -> 503
                 handleException(exchange, "ClansHandler", e);
             }
         }
@@ -526,7 +526,7 @@ public class RestApiServer {
                 String json = objectMapper.writeValueAsString(playerDTO);
                 sendJsonResponse(exchange, 200, json);
 
-            } catch (IOException e) {
+            } catch (Exception e) { // auch RuntimeException, etwa ApiNichtErreichbarException -> 503
                 handleException(exchange, "PlayerHandler", e);
             }
         }
@@ -599,7 +599,7 @@ public class RestApiServer {
                 String json = objectMapper.writeValueAsString(userDTO);
                 sendJsonResponse(exchange, 200, json);
 
-            } catch (IOException e) {
+            } catch (Exception e) { // auch RuntimeException
                 handleException(exchange, "UserHandler", e);
             }
         }
@@ -632,7 +632,7 @@ public class RestApiServer {
                 String json = object.toString();
                 sendJsonResponse(exchange, 200, json);
 
-            } catch (IOException | JSONException e) {
+            } catch (Exception e) { // auch RuntimeException (getJda() null beim Start)
                 handleException(exchange, "GuildHandler", e);
             }
         }
