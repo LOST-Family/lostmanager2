@@ -1220,14 +1220,19 @@ public class ListeningEvent {
 		cwlSpenderNachfragen();
 	}
 
-	/** Steht im Kanal, wenn nach der Nachfrist kein Vorbereitungskrieg da ist. */
-	static final String CWL_SPENDER_KEIN_KRIEG = "CWL-Spender: Kein Krieg in Vorbereitung gefunden, nichts ausgelost "
-			+ "(am letzten CWL-Tag ist das normal).";
+	/**
+	 * Steht im Journal, wenn nach der Nachfrist kein Vorbereitungskrieg da ist. Bewusst
+	 * nicht im Kanal: Am letzten CWL-Tag ist das der Normalfall, und eine Meldung
+	 * „nichts ausgelost“ war den Anführern nur Lärm (Jonas, 09.12.2026: „ziemlich
+	 * unnötig“). In den Kanal schreibt der Spender nur, wenn er wirklich auslost –
+	 * oder wenn das Auslosen selbst scheitert ({@link #cwDonatorAuslosen}).
+	 */
+	static final String CWL_SPENDER_KEIN_KRIEG = "kein Krieg in Vorbereitung, nichts auszulosen (am letzten CWL-Tag normal)";
 
 	/**
 	 * Fragt alle {@link #CWL_PRUEF_ABSTAND_S} s nach, bis ein Vorbereitungskrieg da ist
 	 * (höchstens {@link #CWL_PRUEFFRIST_MS}); findet sich keiner – etwa am letzten Tag –,
-	 * sagt das Event das in seinem Kanal, statt still zu bleiben.
+	 * steht das nur im Journal.
 	 */
 	private void cwlSpenderNachfragen() {
 		final long frist = System.currentTimeMillis() + CWL_PRUEFFRIST_MS;
@@ -1235,20 +1240,33 @@ public class ListeningEvent {
 		lostmanager.Bot.activeVerificationTasks.incrementAndGet();
 		cwlNachpruefen(Executors.newSingleThreadScheduledExecutor(), CWL_PRUEF_ABSTAND_S, () -> {
 			Clan frisch = new Clan(clanTag);
-			ArrayList<Player> liste = cwlSpenderAufstellung(frisch);
-			if (liste != null) {
-				cwDonatorAuslosen(frisch, liste, true);
-				return true;
-			}
-			if (System.currentTimeMillis() >= frist) {
-				System.out.println("CWL-Spender " + clanTag + ": kein Krieg in Vorbereitung, nichts auszulosen");
-				sendMessageToChannel(CWL_SPENDER_KEIN_KRIEG);
-				return true;
-			}
-			return false;
+			return cwlSpenderPruefschritt(clanTag, () -> cwlSpenderAufstellung(frisch),
+					liste -> cwDonatorAuslosen(frisch, liste, true), System.currentTimeMillis(), frist,
+					System.out::println);
 		});
 		System.out.println("CWL-Spender " + clanTag + ": noch kein Krieg in Vorbereitung, frage bis zu "
 				+ TimeUnit.MILLISECONDS.toMinutes(CWL_PRUEFFRIST_MS) + " min nach");
+	}
+
+	/**
+	 * Ein Nachfrage-Schritt des CWL-Spenders. Liefert {@code true}, wenn fertig
+	 * (ausgelost oder Frist um), sonst {@code false} (weiter nachfragen). Ohne
+	 * Vorbereitungskrieg geht nach der Frist nur eine Zeile ins Journal, nichts in
+	 * den Kanal.
+	 */
+	static boolean cwlSpenderPruefschritt(String clanTag, java.util.function.Supplier<ArrayList<Player>> aufstellung,
+			java.util.function.Consumer<ArrayList<Player>> auslosen, long jetzt, long frist,
+			java.util.function.Consumer<String> journal) {
+		ArrayList<Player> liste = aufstellung.get();
+		if (liste != null) {
+			auslosen.accept(liste);
+			return true;
+		}
+		if (jetzt >= frist) {
+			journal.accept("CWL-Spender " + clanTag + ": " + CWL_SPENDER_KEIN_KRIEG);
+			return true;
+		}
+		return false;
 	}
 
 	private static ArrayList<Player> cwlSpenderAufstellung(Clan clan) {
