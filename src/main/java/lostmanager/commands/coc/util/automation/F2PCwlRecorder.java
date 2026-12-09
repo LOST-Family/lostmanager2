@@ -177,13 +177,15 @@ public class F2PCwlRecorder {
 	 * und am 08.10.2026 nannte die Erinnerung 26 Minuten vor Schluss Leute, die
 	 * längst angegriffen hatten (Jonas: "bullshit, hab schon angegriffen").
 	 */
-	public static void aktualisiereTag(String season, F2PCwlTeam team, int day) {
+	public static boolean aktualisiereTag(String season, F2PCwlTeam team, int day) {
 		String warTag = F2PCwlSeason.getWarTag(season, team.getTeamNo(), day);
 		String hostTag = normalizeTag(team.getHostClanTag());
 		if (warTag == null || hostTag == null) {
-			return;
+			return false;
 		}
-		recordDay(season, team, day, warTag, hostTag);
+		// false bei API-Ausfall (getCWLDayJson liefert dann warNotFound): die Angriffe
+		// in der Datenbank sind dann bis zu zwei Stunden alt (Review 09.12.2026).
+		return recordDay(season, team, day, warTag, hostTag);
 	}
 
 	/**
