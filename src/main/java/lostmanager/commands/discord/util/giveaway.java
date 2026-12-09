@@ -130,20 +130,26 @@ public class giveaway extends ListenerAdapter {
 
     // ─── Duration Parsing ────────────────────────────────────────────
 
+    static final long MAX_DAUER_MS = 366L * 24 * 60 * 60 * 1000;
+
     /**
      * Parse a duration string like "5d", "2h", "30m" into milliseconds.
      * @return milliseconds, or -1 if invalid
      */
-    private static long parseDuration(String input) {
+    static long parseDuration(String input) {
         Matcher m = DURATION_PATTERN.matcher(input.trim().toLowerCase());
         if (!m.matches()) return -1;
+        // Höchstens ein Jahr. Vorher warf „99999999999999999999m“ (NumberFormatException)
+        // bzw. „9999999999d“ (Überlauf/DateTimeException) ohne Antwort (Review 09.12.2026).
+        if (m.group(1).length() > 6) return -1;
         long value = Long.parseLong(m.group(1));
-        return switch (m.group(2)) {
+        long ms = switch (m.group(2)) {
             case "m" -> value * 60 * 1000L;
             case "h" -> value * 60 * 60 * 1000L;
             case "d" -> value * 24 * 60 * 60 * 1000L;
             default -> -1;
         };
+        return ms > MAX_DAUER_MS ? -1 : ms;
     }
 
     // ─── Slash Command Router ────────────────────────────────────────
@@ -197,7 +203,7 @@ public class giveaway extends ListenerAdapter {
 
         long durationMs = parseDuration(durationStr);
         if (durationMs <= 0) {
-            event.reply("❌ Ungültiges Zeitformat! Nutze z.B. `30m`, `2h` oder `5d`.").setEphemeral(true).queue();
+            event.reply("❌ Ungültiges Zeitformat! Nutze z.B. `30m`, `2h` oder `5d` (höchstens ein Jahr).").setEphemeral(true).queue();
             return;
         }
 

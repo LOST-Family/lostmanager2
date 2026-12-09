@@ -137,9 +137,9 @@ public class addmember extends ListenerAdapter {
 			} else {
 				Member member = guild.getMemberById(userid);
 				String memberroleid = c.getRoleID(Clan.Role.MEMBER);
-				Role memberrole = guild.getRoleById(memberroleid);
+				Role memberrole = lostmanager.util.DiscordRolle.oderNull(guild, memberroleid);
 				String elderroleid = c.getRoleID(Clan.Role.ELDER);
-				Role elderrole = guild.getRoleById(elderroleid);
+				Role elderrole = lostmanager.util.DiscordRolle.oderNull(guild, elderroleid);
 				if (member != null) {
 					// Don't assign member role if player is added as hiddencoleader
 					if (!role.equals("hiddencoleader")) {

@@ -113,9 +113,9 @@ public class removemember extends ListenerAdapter {
 		} else {
 			Member member = guild.getMemberById(userid);
 			String memberroleid = playerclan.getRoleID(Clan.Role.MEMBER);
-			Role memberrole = guild.getRoleById(memberroleid);
+			Role memberrole = lostmanager.util.DiscordRolle.oderNull(guild, memberroleid);
 			String elderroleid = playerclan.getRoleID(Clan.Role.ELDER);
-			Role elderrole = guild.getRoleById(elderroleid);
+			Role elderrole = lostmanager.util.DiscordRolle.oderNull(guild, elderroleid);
 			if (member != null) {
 				ArrayList<Player> allaccs = player.getUser().getAllLinkedAccounts();
 			boolean b = false;
@@ -182,7 +182,7 @@ public class removemember extends ListenerAdapter {
 			}
 
 			String exmemberroleid = Bot.exmember_roleid;
-			Role exmemberrole = guild.getRoleById(exmemberroleid);
+			Role exmemberrole = lostmanager.util.DiscordRolle.oderNull(guild, exmemberroleid);
 			if (exmemberrole != null) {
 				if (inAnyClan) {
 					desc += "\n\n**Der User <@" + userid

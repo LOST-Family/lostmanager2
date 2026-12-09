@@ -268,6 +268,9 @@ public class signoff extends ListenerAdapter {
                     event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title, desc, MessageUtil.EmbedType.INFO))
                             .queue();
                 }
+                default -> event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
+                        "Unbekannte Aktion „" + action + "“. Erlaubt: create, end, extend, info.",
+                        MessageUtil.EmbedType.ERROR)).queue(); // vorher keine Antwort (Review 09.12.2026)
             }
         }, "SignoffCommand-" + event.getUser().getId()).start();
     }
