@@ -200,7 +200,9 @@ public final class LegendWertung {
 			zielTags.add(z[0]);
 			try {
 				beobachten(z[0], jetzt, schaetzer);
-			} catch (Exception e) {
+			} catch (Exception | StackOverflowError | LinkageError e) {
+				// Ein Error bei EINEM Spieler darf nicht jeden Takt vor der Rangliste abbrechen
+				// (tickSicher fängt ihn zwar, perfectDayPruefen liefe aber nie mehr).
 				System.err.println("Perfect Day / Trophy Hunt: " + z[0] + " nicht ausgewertet: " + e);
 			}
 		}
@@ -383,6 +385,9 @@ public final class LegendWertung {
 		if (!verfolgt) {
 			DBUtil.executeUpdate("DELETE FROM legend_beobachtung WHERE player_tag = ?", tag);
 			return;
+		}
+		if (wechsel && vorher.liga().equals(liga)) {
+			saisonNachziehen(tag, liga, vorher.saison(), saison);
 		}
 		if (vorher == null || wechsel) {
 			ersteSichtung(tag, name, liga, saison, pokale, jetzt, schaetzer);
@@ -678,6 +683,27 @@ public final class LegendWertung {
 	}
 
 	/**
+	 * Saisonwechsel bei einem Spieler erkannt: Tage ab Beginn der neuen Saison, die
+	 * noch mit der alten gebucht sind, in die neue holen. Die API nennt nach 05:00 UTC
+	 * noch eine Weile die alte Saison (30.11.2026: um 05:08 noch); wer in dieser Lücke
+	 * angreift, bekam den ersten Tag der neuen Saison in die alte gebucht – dort fehlte
+	 * er der Season-Wertung dauerhaft (Review 09.12.2026). Die Saison-ID ist der
+	 * Saisonbeginn in Epoch-Sekunden. Korrekturen bleiben unangetastet.
+	 */
+	static void saisonNachziehen(String tag, String liga, long alt, long neu) {
+		if (alt <= 0 || neu <= alt) {
+			return;
+		}
+		LocalDate ab = LegendRegeln.legendTag(Instant.ofEpochSecond(neu));
+		lostmanager.util.Tuple<Long, Integer> r = DBUtil.executeUpdate("UPDATE legend_tageswert SET saison = ? WHERE player_tag = ? AND liga = ? "
+				+ "AND saison = ? AND legend_tag >= ? AND quelle IS NULL", neu, tag, liga, alt, ab);
+		if (r != null && r.getSecond() != null && r.getSecond() > 0) {
+			System.out.println("Perfect Day / Trophy Hunt: " + tag + " " + r.getSecond() + " Tag(e) ab " + ab + " in Saison " + neu
+					+ " umgebucht (vor dem Umschalten der API gebucht)");
+		}
+	}
+
+	/**
 	 * Setzt den Tageswert auf mindestens diesen Stand (nie addieren: wer am selben
 	 * Tag schon gezählt wurde und erneut „erstmals“ gesehen wird, bekäme ihn sonst
 	 * doppelt). Korrigierte Tage bleiben.
@@ -932,8 +958,11 @@ public final class LegendWertung {
 		if (saison == null || gemeldet("perfectday-abschluss", String.valueOf(saison))) {
 			return null;
 		}
+		// Nur Tage vor Beginn der neuen Saison: was in der Lücke vor dem Umschalten der API
+		// noch mit der alten gebucht wurde, gehört nicht dazu (Review 09.12.2026).
 		LocalDate letzter = DBUtil.getValueFromSQL("SELECT max(legend_tag) FROM legend_tageswert WHERE liga = ? "
-				+ "AND saison = ?", LocalDate.class, LegendRegeln.LIGA_1, saison);
+				+ "AND saison = ? AND legend_tag < ?", LocalDate.class, LegendRegeln.LIGA_1, saison,
+				LegendRegeln.legendTag(Instant.ofEpochSecond(aktuelle)));
 		if (letzter == null || letzter.isBefore(LegendRegeln.legendTag(jetzt).minusDays(2))) {
 			return null;
 		}
