@@ -1918,8 +1918,40 @@ public class ListeningEvent {
 		}
 	}
 
+	/**
+	 * Höchster Abstand zwischen Ende des gewählten Kriegs und dem Zielzeitpunkt. Ein
+	 * Event feuert höchstens 30 min zu spät; ein Abstand von Stunden heißt, es wurde
+	 * ein anderer Kampftag (meist der von gestern, 24 h) gewählt.
+	 */
+	static final long CWL_RUNDE_MAX_ABSTAND_MS = 6 * 60 * 60 * 1000L;
+
+	/**
+	 * Review 09.12.2026: Scheiterte der Abruf des heutigen CWL-Kriegs, wählte
+	 * handleCWLDayEvent einfach den nächstgelegenen – den beendeten Krieg von gestern
+	 * – und vergab dessen Kickpunkte ein zweites Mal (heute: keine).
+	 *
+	 * @return {@code null}, wenn die Wahl taugt, sonst der Grund, warum nicht
+	 * @throws IllegalStateException wenn ein Abruf scheiterte (Wiederholung soll greifen)
+	 */
+	static String cwlRundenWahlPruefen(int zielRunde, long abstandMs, boolean abrufGescheitert, String clanTag) {
+		boolean passt = zielRunde >= 0 && abstandMs <= CWL_RUNDE_MAX_ABSTAND_MS;
+		if (passt) {
+			return null;
+		}
+		if (abrufGescheitert) {
+			throw new IllegalStateException("CWL-Kampftag für " + clanTag
+					+ " nicht sicher bestimmbar: mindestens ein Kriegsabruf scheiterte (API-Ausfall)");
+		}
+		return zielRunde < 0 ? "kein laufender oder beendeter Krieg gefunden"
+				: "nächster Krieg endet " + (abstandMs / 60000) + " min neben dem Zielzeitpunkt (anderer Kampftag)";
+	}
+
 	private void handleCWLDayEvent(Clan clan) {
 		if (!clan.isCWLActive()) {
+			// Wie beim CW: keine Antwort ist nicht „keine CWL“ (Review 09.12.2026).
+			if (clan.didApiRequestFail()) {
+				throw new IllegalStateException("CWL-Status für " + clan.getTag() + " nicht abrufbar (API-Ausfall)");
+			}
 			return;
 		}
 		if (getActionType() == ACTIONTYPE.CWDONATOR) {
@@ -1930,9 +1962,13 @@ public class ListeningEvent {
 		// Get CWL group data
 		org.json.JSONObject cwlJson = clan.getCWLJson();
 		if (!cwlJson.has("rounds") || cwlJson.isNull("rounds")) {
+			if (clan.didApiRequestFail()) {
+				throw new IllegalStateException("CWL-Gruppe für " + clan.getTag() + " nicht abrufbar (API-Ausfall)");
+			}
 			return;
 		}
 		org.json.JSONArray rounds = cwlJson.getJSONArray("rounds");
+		boolean abrufGescheitert = false;
 
 		// Find the target round to report
 		// If a round is in progress (inWar), that's our target (for reminders)
@@ -1953,8 +1989,12 @@ public class ListeningEvent {
 
 				try {
 					org.json.JSONObject warData = Clan.getCWLDayJson(warTag);
-					if (warData == null || !warData.has("clan") || !warData.has("opponent"))
+					if (warData == null || !warData.has("clan") || !warData.has("opponent")) {
+						// getCWLDayJson liefert bei Ausfall {"state":"warNotFound"}: das
+						// könnte gerade unser heutiger Krieg sein.
+						abrufGescheitert = true;
 						continue;
+					}
 
 					org.json.JSONObject clanData = warData.getJSONObject("clan");
 					org.json.JSONObject opponentData = warData.getJSONObject("opponent");
@@ -1985,7 +2025,10 @@ public class ListeningEvent {
 			}
 		}
 
-		if (targetRound == -1 || cachedWarData == null) {
+		String unpassend = cwlRundenWahlPruefen(cachedWarData == null ? -1 : targetRound, minDiff, abrufGescheitert,
+				clan.getTag());
+		if (unpassend != null) {
+			System.out.println("CWL-Day-Event " + getId() + " für " + clan.getTag() + ": nichts ausgewertet, " + unpassend);
 			return;
 		}
 
