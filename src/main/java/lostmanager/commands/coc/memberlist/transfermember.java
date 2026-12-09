@@ -444,7 +444,7 @@ public class transfermember extends ListenerAdapter {
 				}
 			}
 			String memberroleid = playerclan.getRoleID(Clan.Role.MEMBER);
-			Role memberrole = guild.getRoleById(memberroleid);
+			Role memberrole = lostmanager.util.DiscordRolle.oderNull(guild, memberroleid);
 			if (memberrole != null) {
 				if (member.getRoles().contains(memberrole)) {
 					if (!hasOtherAccountInOldClan) {
@@ -472,7 +472,7 @@ public class transfermember extends ListenerAdapter {
 			}
 			// Handle elder role for old clan
 			String elderroleid = playerclan.getRoleID(Clan.Role.ELDER);
-			Role elderrole = guild.getRoleById(elderroleid);
+			Role elderrole = lostmanager.util.DiscordRolle.oderNull(guild, elderroleid);
 			// Only handle elder role if the player was elder or higher in the old clan
 			if (Player.isElderOrHigher(role)) {
 				if (elderrole != null) {
@@ -499,7 +499,7 @@ public class transfermember extends ListenerAdapter {
 				}
 			}
 			String newmemberroleid = newclan.getRoleID(Clan.Role.MEMBER);
-			Role newmemberrole = guild.getRoleById(newmemberroleid);
+			Role newmemberrole = lostmanager.util.DiscordRolle.oderNull(guild, newmemberroleid);
 			if (newmemberrole != null) {
 				if (member.getRoles().contains(newmemberrole)) {
 					desc += "\n\n";

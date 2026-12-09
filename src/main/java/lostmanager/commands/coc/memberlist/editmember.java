@@ -165,7 +165,7 @@ public class editmember extends ListenerAdapter {
 				Member member = guild.getMemberById(userid);
 				if (member != null) {
 					String elderroleid = c.getRoleID(Clan.Role.ELDER);
-					Role elderrole = guild.getRoleById(elderroleid);
+					Role elderrole = lostmanager.util.DiscordRolle.oderNull(guild, elderroleid);
 					
 					// wasElder tracks if old role was elder or higher (should have elder discord role)
 					boolean wasElderOrHigher = Player.isElderOrHigherString(oldRole);
