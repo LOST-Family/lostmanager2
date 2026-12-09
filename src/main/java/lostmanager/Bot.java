@@ -85,7 +85,8 @@ import net.dv8tion.jda.api.utils.MemberCachePolicy;
 public class Bot extends ListenerAdapter {
 
 	private static final ScheduledExecutorService schedulernames = Executors.newSingleThreadScheduledExecutor();
-	public static ScheduledExecutorService schedulertasks = Executors.newScheduledThreadPool(10);
+	// volatile: restartAllEvents tauscht den Pool, andere Threads planen darauf ein.
+	public static volatile ScheduledExecutorService schedulertasks = Executors.newScheduledThreadPool(10);
 	/**
 	 * Feste Takte, die nur beim Start eingeplant werden (CWL-Meldungen,
 	 * Stats-Kanäle). Bewusst **nicht** auf {@link #schedulertasks}: den baut
@@ -1246,6 +1247,13 @@ public class Bot extends ListenerAdapter {
 		final java.util.Map<String, java.util.Set<Long>> firedStartEvents = FIRED_START_EVENTS;
 
 		Runnable pollingTask = () -> {
+			// Review 09.12.2026: restartAllEvents läuft beim Start vor dem Discord-Login. Ein
+			// fälliges Event feuerte dann ohne Bot, die Meldung ging verloren (der Sendefehler
+			// wird geschluckt, also keine Wiederholung) und die Feuerzeit galt als verbraucht.
+			// Wie PlayerEventPoller: Takt auslassen, der nächste kommt nach 2 min.
+			if (getJda() == null) {
+				return;
+			}
 			try {
 				String sql = "SELECT id FROM listening_events";
 				ArrayList<Long> ids = DBUtil.getArrayListFromSQL(sql, Long.class);
@@ -1748,7 +1756,8 @@ public class Bot extends ListenerAdapter {
 
 		String sql = "SELECT coc_tag FROM players";
 
-		schedulertasks.schedule(() -> {
+		// mitNeueinplanung: ohne finally endete die Kette bei einem Error still (Review 09.12.2026).
+		schedulertasks.schedule(lostmanager.util.Stichtagslauf.mitNeueinplanung("Saisonende-Siege", () -> {
 			System.out.println("Saving all player wins at season end...");
 			for (String tag : DBUtil.getArrayListFromSQL(sql, String.class)) {
 				try {
@@ -1758,9 +1767,7 @@ public class Bot extends ListenerAdapter {
 					System.err.println("Error saving wins for player " + tag + ": " + e.getMessage());
 				}
 			}
-			// Schedule the next season end
-			scheduleSeasonEndWinsSaving();
-		}, delay, TimeUnit.MILLISECONDS);
+		}, Bot::scheduleSeasonEndWinsSaving), delay, TimeUnit.MILLISECONDS);
 	}
 
 	/**
@@ -1892,7 +1899,7 @@ public class Bot extends ListenerAdapter {
 
 		System.out.println("Season start wins tracking scheduled for: " + seasonStartTime);
 
-		schedulertasks.schedule(() -> {
+		schedulertasks.schedule(lostmanager.util.Stichtagslauf.mitNeueinplanung("Saisonstart-Siege", () -> {
 			System.out.println("Saving all player wins at season start...");
 			for (String tag : DBUtil.getArrayListFromSQL(sql, String.class)) {
 				try {
@@ -1902,9 +1909,7 @@ public class Bot extends ListenerAdapter {
 					System.err.println("Error saving wins for player " + tag + ": " + e.getMessage());
 				}
 			}
-			// Schedule the next season start
-			scheduleSeasonStartWinsSaving();
-		}, delay, TimeUnit.MILLISECONDS);
+		}, Bot::scheduleSeasonStartWinsSaving), delay, TimeUnit.MILLISECONDS);
 	}
 
 	@SuppressWarnings("null")
