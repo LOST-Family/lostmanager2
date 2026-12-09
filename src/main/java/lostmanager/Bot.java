@@ -362,7 +362,7 @@ public class Bot extends ListenerAdapter {
 									"Löscht Nachrichten per amount oder bis inkl. einer Message-ID im aktuellen Channel")
 									.addOptions(new OptionData(
 											OptionType.INTEGER, "amount",
-											"Anzahl an Nachrichten, die gelöscht werden sollen.", false))
+											"Anzahl an Nachrichten, die gelöscht werden sollen.", false).setMinValue(1))
 									.addOptions(new OptionData(OptionType.STRING, "messageid",
 											"ID der Nachricht. Es werden alle neueren Nachrichten inkl. dieser gelöscht.",
 											false)),
@@ -773,7 +773,9 @@ public class Bot extends ListenerAdapter {
 											new SubcommandData("create", "Erstelle ein neues Giveaway")
 													.addOption(OptionType.STRING, "duration", "Dauer (z.B. 30m, 2h, 5d)", true)
 													.addOption(OptionType.INTEGER, "winners", "Anzahl der Gewinner", true)
-													.addOption(OptionType.STRING, "prize", "Preis / Titel des Giveaways", true),
+													// Embed-Titel höchstens 256 Zeichen; länger warf erst NACH dem Anlegen (Review 09.12.2026)
+													.addOptions(new OptionData(OptionType.STRING, "prize", "Preis / Titel des Giveaways", true)
+															.setMaxLength(200)),
 											new SubcommandData("end", "Beende ein Giveaway")
 													.addOption(OptionType.INTEGER, "giveaway_id", "Die ID des Giveaways", true),
 											new SubcommandData("setwinners", "Aendert die Gewinneranzahl eines laufenden Giveaways")

@@ -189,6 +189,12 @@ public class giveaway extends ListenerAdapter {
             return;
         }
 
+        if (prize.length() > 200) {
+            // Alte Befehlsregistrierung ohne Höchstlänge: vor dem Anlegen abweisen, nicht danach scheitern.
+            event.reply("❌ Der Preis darf höchstens 200 Zeichen lang sein.").setEphemeral(true).queue();
+            return;
+        }
+
         long durationMs = parseDuration(durationStr);
         if (durationMs <= 0) {
             event.reply("❌ Ungültiges Zeitformat! Nutze z.B. `30m`, `2h` oder `5d`.").setEphemeral(true).queue();
