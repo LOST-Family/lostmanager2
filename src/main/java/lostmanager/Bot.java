@@ -1482,7 +1482,8 @@ public class Bot extends ListenerAdapter {
 		initializeCWLastStates();
 
 		// Run immediately on startup, then every 2 minutes
-		schedulertasks.scheduleAtFixedRate(pollingTask, 0, 2, TimeUnit.MINUTES);
+		schedulertasks.scheduleAtFixedRate(lostmanager.util.TaktSchutz.sicher("Event-Polling", pollingTask), 0, 2,
+				TimeUnit.MINUTES);
 		System.out.println("Event polling system started - checking every 2 minutes");
 	}
 
