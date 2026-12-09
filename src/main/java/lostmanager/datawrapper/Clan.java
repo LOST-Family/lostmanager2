@@ -709,6 +709,11 @@ public class Clan {
 
 				// If successful (200) or client error (4xx), return immediately (no retry for
 				// client errors except 429)
+				if (ApiUtil.istZugangsfehler(response.statusCode(), response.body())) {
+					// Key/IP passt nicht: Ausfall, nicht „kein Krieg“ (apiRequestFailed bleibt true).
+					System.err.println("CoC-API verweigert den Zugang (Key/IP) für " + url);
+					return null;
+				}
 				if (response.statusCode() == 200 || (response.statusCode() >= 400 && response.statusCode() < 500
 						&& response.statusCode() != 429)) {
 					apiRequestFailed = false;
