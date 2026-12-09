@@ -168,14 +168,23 @@ public class F2PCwlNotifier {
 
 		// Vorher frisch abrufen, sonst stammen die Angriffe aus dem letzten
 		// Zwei-Stunden-Lauf des Recorders. Höchstens sechs Abrufe je Team und Tag.
-		lostmanager.commands.coc.util.automation.F2PCwlRecorder.aktualisiereTag(season, team, day);
+		boolean frisch = lostmanager.commands.coc.util.automation.F2PCwlRecorder.aktualisiereTag(season, team, day);
+		// Review 09.12.2026: bei API-Ausfall pingte das mit dem Stand des letzten
+		// Zwei-Stunden-Laufs – also auch Leute, die längst angegriffen hatten (der Fall
+		// vom 08.10.). Jetzt: bis kurz vor Schluss abwarten (der 5-min-Takt fragt neu),
+		// danach mit Hinweis auf den alten Stand.
+		if (!eskalationMitStand(frisch, bisEnde)) {
+			System.out.println("F2P-CWL Team " + team.getTeamNo() + " Tag " + day
+					+ ": Kampftag nicht abrufbar, Erinnerung wartet auf frische Daten");
+			return;
+		}
 
 		List<String> offen = offeneAngriffe(season, team.getTeamNo(), day);
 		if (offen.isEmpty()) {
 			return;
 		}
 
-		String liste = String.join(", ", offen);
+		String liste = String.join(", ", offen) + (frisch ? "" : "\n-# Stand des letzten Abrufs, die API antwortet gerade nicht");
 		int minuten = (int) (bisEnde / 60000);
 
 		if (!schonGemeldet(season, team.getTeamNo(), day, "ESKALATION")) {
@@ -192,6 +201,14 @@ public class F2PCwlNotifier {
 					+ offen.size() + " offene Angriffe** in Team " + team.getTeamNo() + ", "
 					+ minuten + " Minuten übrig: " + liste);
 		}
+	}
+
+	/** Ab hier wird auch mit altem Stand erinnert – lieber ungenau als gar nicht. */
+	static final long ESKALATION_ALTER_STAND_AB_MS = 12 * 60 * 1000L;
+
+	/** Ob jetzt erinnert werden darf: mit frischen Daten immer, mit alten erst kurz vor Schluss. */
+	static boolean eskalationMitStand(boolean frisch, long bisEnde) {
+		return frisch || bisEnde <= ESKALATION_ALTER_STAND_AB_MS;
 	}
 
 	private static List<String> offeneAngriffe(String season, int teamNo, int day) {
