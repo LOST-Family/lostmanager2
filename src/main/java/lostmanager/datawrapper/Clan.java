@@ -315,7 +315,12 @@ public class Clan {
 
 	public ArrayList<Player> getPlayersAPI() {
 		if (playerlistapi == null) {
-			JSONObject jsonobject = new JSONObject(getJson());
+			String json = getJson();
+			if (json == null) {
+				// Vorher NPE aus new JSONObject(null): /memberstatus hing dann ewig (Review 09.12.2026).
+				throw new ApiNichtErreichbarException("Mitgliederliste von " + clan_tag + " nicht abrufbar");
+			}
+			JSONObject jsonobject = new JSONObject(json);
 			JSONArray ClanMemberList = jsonobject.getJSONArray("memberList");
 			playerlistapi = new ArrayList<>();
 			for (int i = 0; i < ClanMemberList.length(); i++) {
