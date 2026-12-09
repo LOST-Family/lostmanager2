@@ -1237,9 +1237,11 @@ public class Bot extends ListenerAdapter {
 		final java.util.Set<Long> scheduledEvents = java.util.concurrent.ConcurrentHashMap.newKeySet();
 		// Track timestamps of scheduled events to allow cleanup of old ones
 		final java.util.Map<Long, Long> scheduledEventTimestamps = new java.util.concurrent.ConcurrentHashMap<>();
-		// Track which start events have been fired for each clan in this war to avoid
-		// duplicates
-		final java.util.Map<String, java.util.Set<Long>> firedStartEvents = new java.util.concurrent.ConcurrentHashMap<>();
+		// Welche Start-Auslöser je Clan in diesem Krieg schon feuerten: statisch
+		// (FIRED_START_EVENTS), damit ein Neuaufbau (restartAllEvents) sie nicht vergisst –
+		// der alte Poll-Durchlauf läuft nach shutdown() noch zu Ende und überlappt mit dem
+		// neuen (Review 09.12.2026).
+		final java.util.Map<String, java.util.Set<Long>> firedStartEvents = FIRED_START_EVENTS;
 
 		Runnable pollingTask = () -> {
 			try {
@@ -1424,16 +1426,17 @@ public class Bot extends ListenerAdapter {
 
 							// Fire all events that haven't been fired yet for this war
 							for (final Long eventId : eventIds) {
-								if (!clanFiredEvents.contains(eventId)) {
+								// add() statt contains()+add(): zwei überlappende Poller dürfen
+								// denselben Auslöser nicht beide feuern.
+								if (clanFiredEvents.add(eventId)) {
 									System.out.println("Firing start event " + eventId + " for clan " + clanTag);
-									clanFiredEvents.add(eventId);
 
 									// Create a final reference for use in lambda
 									final Long finalEventId = eventId;
 									// Start-Auslöser laufen sofort und bewusst nicht über die
 									// Einplanung: verworfen wäre der Kriegsbeginn für diesen Krieg
 									// verpasst, er wird nach einem Neuaufbau nicht erneut erkannt.
-									schedulertasks.execute(() -> {
+									startAusloeserAusfuehren(() -> {
 										// Wiederholt an Ort und Stelle: der nächste Poll erkennt diesen
 										// Kriegsstart nicht noch einmal (siehe StartAusloeser).
 										final int versuche = lostmanager.util.StartAusloeser.mitWiederholung(
@@ -1512,9 +1515,14 @@ public class Bot extends ListenerAdapter {
 					continue;
 				}
 
-				// Initialize last state to current state
-				setCWLastState(clanTag, currentState);
-				System.out.println("Initialized CW state for clan " + clanTag + ": " + currentState);
+				// Nur, wenn noch kein Zustand bekannt ist. restartAllEvents (jede
+				// Event-Änderung über Befehl/Website) ruft das hier auch auf; vorher
+				// überschrieb es den bekannten Zustand mit dem aktuellen, und ein Krieg,
+				// der seit dem letzten Poll begonnen hatte, galt nie als Start – CW-Spender
+				// und Filler fielen für ihn aus (Review 09.12.2026).
+				if (startzustandMerken(clanTag, currentState)) {
+					System.out.println("Initialized CW state for clan " + clanTag + ": " + currentState);
+				}
 			} catch (final Exception e) {
 				System.err.println("Error initializing CW state for clan " + clanTag + ": " + e);
 			}
@@ -1526,7 +1534,32 @@ public class Bot extends ListenerAdapter {
 			.getStartTime();
 
 	// Simple in-memory storage for last war states
-	private static final java.util.HashMap<String, String> cwLastStates = new java.util.HashMap<>();
+	// Concurrent: alter und neuer Poller laufen nach restartAllEvents kurz parallel.
+	private static final java.util.Map<String, String> cwLastStates = new java.util.concurrent.ConcurrentHashMap<>();
+
+	private static final java.util.Map<String, java.util.Set<Long>> FIRED_START_EVENTS = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/**
+	 * Ein Start-Auslöser darf nicht verloren gehen: läuft der Poll noch im alten,
+	 * schon heruntergefahrenen Pool (restartAllEvents), wiese execute() ihn ab.
+	 */
+	private static void startAusloeserAusfuehren(Runnable aufgabe) {
+		try {
+			schedulertasks.execute(aufgabe);
+		} catch (final java.util.concurrent.RejectedExecutionException e) {
+			new Thread(aufgabe, "Startausloeser-Ersatz").start();
+		}
+	}
+
+	/** Trägt den Zustand beim (Neu-)Aufbau nur ein, wenn noch keiner bekannt ist. */
+	static boolean startzustandMerken(String clanTag, String zustand) {
+		return cwLastStates.putIfAbsent(clanTag, zustand) == null;
+	}
+
+	/** Nur für Tests. */
+	static String cwZustand(String clanTag) {
+		return getCWLastState(clanTag);
+	}
 
 	private static String getCWLastState(String clanTag) {
 		return cwLastStates.getOrDefault(clanTag, "");
