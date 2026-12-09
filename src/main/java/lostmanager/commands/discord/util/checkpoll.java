@@ -229,8 +229,15 @@ public class checkpoll extends ListenerAdapter {
 					allVoterIds.addAll(ids);
 				}
 
-				processMembers(hook, guild, title, role, messagelink, buttonId, poll, voterIdsPerAnswer,
-						allVoterIds);
+				try {
+					processMembers(hook, guild, title, role, messagelink, buttonId, poll, voterIdsPerAnswer,
+							allVoterIds);
+				} catch (Exception e) {
+					// whenComplete verschluckt Ausnahmen still
+					e.printStackTrace();
+					hook.editOriginalEmbeds(MessageUtil.buildEmbed(title,
+							"Fehler beim Auswerten der Umfrage.", MessageUtil.EmbedType.ERROR)).queue();
+				}
 			});
 		}, _ -> {
 			hook.editOriginalEmbeds(MessageUtil.buildEmbed(title,
@@ -246,7 +253,14 @@ public class checkpoll extends ListenerAdapter {
 		// Resolve which clan this role belongs to (if any)
 		String roleClanTag = getClanTagForRole(role.getId());
 
-		guild.loadMembers().onSuccess(members -> {
+		// Wie /checkreacts seit 20.11.: ohne onError/Fang blieb die Antwort bei einem
+		// Fehler für immer auf „Wird geladen...“ stehen (Review 09.12.2026).
+		guild.loadMembers().onError(fehler -> {
+			System.err.println("checkpoll: Mitglieder laden gescheitert: " + fehler);
+			hook.editOriginalEmbeds(MessageUtil.buildEmbed(title, "Fehler beim Laden der Mitglieder.",
+					MessageUtil.EmbedType.ERROR)).queue();
+		}).onSuccess(members -> {
+			try {
 			List<Member> roleMembers = members.stream()
 					.filter(member -> member.getRoles().contains(role))
 					.collect(Collectors.toList());
@@ -375,6 +389,11 @@ public class checkpoll extends ListenerAdapter {
 					.setEmbeds(MessageUtil.buildEmbed(title, desc,
 							MessageUtil.EmbedType.INFO, "Zuletzt aktualisiert am " + formatiert))
 					.setActionRow(buttons).queue();
+			} catch (Exception e) {
+				e.printStackTrace();
+				hook.editOriginalEmbeds(MessageUtil.buildEmbed(title,
+						"Fehler beim Auswerten der Umfrage.", MessageUtil.EmbedType.ERROR)).queue();
+			}
 		});
 	}
 

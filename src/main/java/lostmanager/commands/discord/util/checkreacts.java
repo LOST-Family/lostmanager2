@@ -65,12 +65,20 @@ public class checkreacts extends ListenerAdapter {
 			String emoji = emojiOption.getAsString();
 			String emoji2 = emoji2Option != null ? emoji2Option.getAsString() : null;
 
-			String[] linkParts = messagelink.split("/");
-			String channelId = linkParts[linkParts.length - 2];
-			String messageId = linkParts[linkParts.length - 1];
-
-			// Encode numeric IDs + emoji(s) to stay under 100 char button ID limit
-			String buttonId = encodeButtonId(role.getId(), channelId, messageId, emoji, emoji2);
+			// Encode numeric IDs + emoji(s) to stay under 100 char button ID limit.
+			// Wie /checkpoll: ein kaputter Link (nur die ID, Tippfehler) warf vorher im
+			// Thread und ließ „denkt nach…“ ewig stehen (Review 09.12.2026).
+			String buttonId;
+			try {
+				String[] linkParts = messagelink.split("/");
+				String channelId = linkParts[linkParts.length - 2];
+				String messageId = linkParts[linkParts.length - 1];
+				buttonId = encodeButtonId(role.getId(), channelId, messageId, emoji, emoji2);
+			} catch (Exception e) {
+				event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
+						"Ungültiger Message-Link.", MessageUtil.EmbedType.ERROR)).queue();
+				return;
+			}
 
 			performCheckreacts(event.getHook(), event.getGuild(), title, role, messagelink, emoji, emoji2, buttonId);
 
