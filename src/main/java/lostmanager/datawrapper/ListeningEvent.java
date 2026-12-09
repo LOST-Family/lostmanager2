@@ -3682,8 +3682,9 @@ public class ListeningEvent {
 		try {
 			// Check if lists exist
 			String checkSql = "SELECT list_a, list_b FROM cwdonator_lists WHERE clan_tag = ?";
-			try (java.sql.Connection conn = lostmanager.dbutil.Connection.getConnection();
-					java.sql.PreparedStatement stmt = conn.prepareStatement(checkSql)) {
+			// Geteilte Verbindung des ganzen Bots: nie schließen (nur die Statements).
+			java.sql.Connection conn = lostmanager.dbutil.Connection.getConnection();
+			try (java.sql.PreparedStatement stmt = conn.prepareStatement(checkSql)) {
 				stmt.setString(1, clanTag);
 				java.sql.ResultSet rs = stmt.executeQuery();
 
@@ -3758,7 +3759,9 @@ public class ListeningEvent {
 	 */
 	private Player pickPlayerFromListAForEvent(String clanTag, ArrayList<Player> warMemberList,
 			lostmanager.util.Tuple<Integer, Integer> map, boolean excludeLeaders, Integer minTh) {
-		try (java.sql.Connection conn = lostmanager.dbutil.Connection.getConnection()) {
+		try {
+			// Geteilte Verbindung des ganzen Bots: nie schließen (nur die Statements).
+			java.sql.Connection conn = lostmanager.dbutil.Connection.getConnection();
 			// Get current lists
 			String selectSql = "SELECT list_a, list_b FROM cwdonator_lists WHERE clan_tag = ?";
 			ArrayList<String> listA = new ArrayList<>();
