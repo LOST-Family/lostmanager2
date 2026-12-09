@@ -209,8 +209,20 @@ public class cwlmemberstatus extends ListenerAdapter {
 			return;
 		}
 
-		// Load all members with the specified role
-		guild.loadMembers().onSuccess(allMembers -> {
+		// Review 09.12.2026: vorher loadMembers().onSuccess(...) ohne onError und ohne
+		// Fang im Rückruf; ein API-Ausfall (getClanAPI -> NPE aus new JSONObject(null))
+		// ließ die Antwort für immer bei „denkt nach…“ stehen. Außerdem liefen die
+		// API-Abfragen so auf dem Rückruf-Thread von JDA. Jetzt blockierend im eigenen
+		// Thread (wie /f2pcwl), alles gefangen.
+		List<Member> allMembers;
+		try {
+			allMembers = guild.loadMembers().get();
+		} catch (final Exception e) {
+			hook.editOriginalEmbeds(MessageUtil.buildEmbed(title,
+					"Mitglieder konnten nicht geladen werden: " + e.getMessage(), MessageUtil.EmbedType.ERROR)).queue();
+			return;
+		}
+		try {
 			List<Member> membersWithRole = allMembers.stream().filter(member -> member.getRoles().contains(discordRole))
 					.toList();
 
@@ -230,7 +242,19 @@ public class cwlmemberstatus extends ListenerAdapter {
 				// Check each linked account
 				for (Player player : linkedAccounts) {
 					// Now check if this account is in the specified clantag via API
-					Clan playerClanAPI = player.getClanAPI();
+					Clan playerClanAPI;
+					try {
+						playerClanAPI = player.getClanAPI();
+					} catch (final RuntimeException e) {
+						// Ausfall ist nicht „nicht im Clan“: sonst stünde jeder in der Ping-Liste.
+						hook.editOriginalEmbeds(MessageUtil.buildEmbed(title,
+								"Die CoC-API ist gerade nicht erreichbar, das Ergebnis wäre unvollständig. "
+										+ "Bitte später mit 🔁 erneut versuchen.",
+								MessageUtil.EmbedType.ERROR)).setActionRow(
+										Button.secondary(buttonId, "\u200B").withEmoji(Emoji.fromUnicode("🔁")))
+								.queue();
+						return;
+					}
 					if (playerClanAPI != null) {
 						String apiClanTag = normalizeClanTag(playerClanAPI.getTag());
 						if (apiClanTag.equals(searchClantag)) {
@@ -333,7 +357,11 @@ public class cwlmemberstatus extends ListenerAdapter {
 
 			hook.editOriginal(messageContent).setEmbeds(MessageUtil.buildEmbed(title, description.toString(),
 					MessageUtil.EmbedType.INFO, "Zuletzt aktualisiert am " + formatiert)).setActionRow(buttons).queue();
-		});
+		} catch (final Throwable t) {
+			System.err.println("cwlmemberstatus: " + t);
+			hook.editOriginalEmbeds(MessageUtil.buildEmbed(title, "Unerwarteter Fehler: " + t.getClass().getSimpleName(),
+					MessageUtil.EmbedType.ERROR)).queue();
+		}
 	}
 
 	/**

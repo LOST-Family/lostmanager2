@@ -67,7 +67,9 @@ public class setnick extends ListenerAdapter {
 			}
 
 			try {
-				event.getGuild().getMember(event.getUser()).modifyNickname(nick).queue();
+				// complete() statt queue(): sonst meldete der Befehl Erfolg, auch wenn Discord
+				// ablehnte (Serverinhaber, Rolle über dem Bot) – Review 09.12.2026.
+				event.getGuild().getMember(event.getUser()).modifyNickname(nick).complete();
 			} catch (Exception ex) {
 				event.getHook()
 						.editOriginalEmbeds(MessageUtil.buildEmbed(title,
