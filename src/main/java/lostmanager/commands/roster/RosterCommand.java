@@ -125,12 +125,23 @@ public class RosterCommand extends ListenerAdapter {
             return;
         }
 
+        // Review 09.12.2026: ein riesiger Wert sprengte den Postgres-Zeitstempel (INSERT scheiterte
+        // still, Antwort trotzdem „erstellt“), ein negativer löschte den Roster beim nächsten Aufräumen.
+        if (!loeschfristGueltig(deleteAfter)) {
+            event.reply("`delete_after` muss -1 (nie löschen) oder 1 bis 3650 Tage sein.").setEphemeral(true).queue();
+            return;
+        }
         Timestamp deleteAt = null;
         if (deleteAfter != -1) {
             deleteAt = new Timestamp(System.currentTimeMillis() + (deleteAfter * 86400000L)); // days to millis
         }
 
         Roster.createRoster(name, clanStr, minTh, deleteAt, onlySignoff);
+        if (Roster.getRoster(name) == null) {
+            // createRoster schluckt SQL-Fehler; vorher hieß es trotzdem „erfolgreich erstellt“.
+            event.reply("Der Roster konnte nicht gespeichert werden (Datenbankfehler).").setEphemeral(true).queue();
+            return;
+        }
 
         // Der erste Clan steht in rosters.clan und wird ebenfalls hier geführt,
         // damit die Auflösung nur eine Quelle kennt.
@@ -648,5 +659,9 @@ public class RosterCommand extends ListenerAdapter {
             default ->                 {
                 }
         }
+    }
+
+    static boolean loeschfristGueltig(int tage) {
+        return tage == -1 || (tage >= 1 && tage <= 3650);
     }
 }
