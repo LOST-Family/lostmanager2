@@ -35,4 +35,27 @@ class RaidDatenFehlenTest {
 		assertTrue(ListeningEvent.CW_FILLER_AUFRAEUMEN.contains("war_end_time < ?::timestamp - INTERVAL '24 hours'"));
 		assertFalse(ListeningEvent.CW_FILLER_AUFRAEUMEN.contains("+ INTERVAL"));
 	}
+
+	@Test
+	void raidEventWirftBeiAusfallStattStillZuEnden() {
+		// Review 09.12.2026: die Ersatzantwort las sich als „Raid beendet“, die
+		// District-Analyse fand kein attackLog, das Event endete ohne Kickpunkte als fired.
+		Clan ausfall = new Clan("#2RUJPG9JC") {
+			@Override
+			public JSONObject getRaidJsonFull() {
+				return new JSONObject("{\"items\":[{\"state\":\"ended\"}]}");
+			}
+		};
+		ListeningEvent le = new ListeningEvent(-1).setClanTag("#2RUJPG9JC")
+				.setListeningType(ListeningEvent.LISTENINGTYPE.RAID)
+				.setActionType(ListeningEvent.ACTIONTYPE.RAIDFAILS).setDurationUntilEnd(0L)
+				.setActionValues(new java.util.ArrayList<>());
+		org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> le.handleRaidEvent(ausfall));
+	}
+
+	@Test
+	void nachpruefungOhneGesendeteMeldung() {
+		// Review 09.12.2026: ohne gesendete Meldung entfiel die Nachprüfung samt Kickpunkten.
+		org.junit.jupiter.api.Assertions.assertEquals(0L, ListeningEvent.nachpruefNachrichtId(null));
+	}
 }

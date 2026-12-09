@@ -806,11 +806,9 @@ public class ListeningEvent {
 		}
 
 		Message sentMessage = sendMessageToChannelAndReturn(truncateForDiscord(result.message));
-		if (sentMessage == null) {
-			return;
-		}
-
-		final Long messageId = sentMessage.getIdLong();
+		// Auch ohne gesendete Meldung prüfen und Kickpunkte vergeben; die Prüfung postet
+		// dann neu statt zu bearbeiten (Review 09.12.2026, siehe nachpruefNachrichtId).
+		final Long messageId = nachpruefNachrichtId(sentMessage);
 		final String channelId = getChannelID();
 		final String clanTag = clan.getTag();
 		final String originalMessage = result.message;
@@ -1567,12 +1565,12 @@ public class ListeningEvent {
 			// Don't process kickpoints yet - wait for verification
 			Message sentMessage = sendMessageToChannelAndReturn(result.message);
 
-			if (sentMessage != null) {
+			{ // Review 09.12.2026: Prüfung auch ohne gesendete Meldung (Block war „if (sentMessage != null)“)
 				// Store references needed for the delayed update
 				final String clanTag = clan.getTag();
 				final java.sql.Timestamp finalEndTimeTs = endTimeTs;
 				final ArrayList<String> finalFillerTags = fillerTags;
-				final long messageId = sentMessage.getIdLong();
+				final long messageId = nachpruefNachrichtId(sentMessage);
 				final String channelId = getChannelID();
 				final ListeningEvent thisEvent = this;
 				final String originalMessage = result.message; // Store original message for fallback
@@ -1906,7 +1904,9 @@ public class ListeningEvent {
 				MessageChannelUnion channel = MessageUtil.getChannelById(channelId);
 				if (channel != null) {
 					// Use complete() instead of queue() to get the message synchronously
-					Message sent = channel.sendMessage(message).complete();
+					// Über 2000 Zeichen warf JDA, die Meldung fehlte – und mit ihr bis zum
+					// 09.12.2026 die ganze Nachprüfung samt Kickpunkten (Starfails langer Kriege).
+					Message sent = channel.sendMessage(truncateForDiscord(message)).complete();
 					markMessageSent();
 					return sent;
 				}
@@ -1918,14 +1918,28 @@ public class ListeningEvent {
 	}
 
 	/**
-	 * Edits an existing message in the channel.
+	 * ID der Meldung, die die Nachprüfung später bearbeitet; {@code 0}, wenn sie nicht
+	 * gesendet wurde. Dann postet {@link #editMessageInChannel} das Ergebnis neu.
+	 * Vorher entfiel bei gescheitertem Senden die Nachprüfung und mit ihr jeder
+	 * Kickpunkt (Review 09.12.2026).
+	 */
+	static long nachpruefNachrichtId(Message gesendet) {
+		return gesendet != null ? gesendet.getIdLong() : 0L;
+	}
+
+	/**
+	 * Edits an existing message in the channel. Ohne Meldung (ID {@code <= 0}, siehe
+	 * {@link #nachpruefNachrichtId}) wird der Inhalt neu gepostet.
 	 */
 	@SuppressWarnings("null")
 	private void editMessageInChannel(String channelId, long messageId, String newContent) {
 		if (channelId != null && !channelId.isEmpty()) {
 			try {
 				MessageChannelUnion channel = MessageUtil.getChannelById(channelId);
-				if (channel != null) {
+				if (channel != null && messageId <= 0) {
+					channel.sendMessage(truncateForDiscord(newContent)).queue(null,
+							error -> System.err.println("Prüfergebnis nicht gepostet: " + error.getMessage()));
+				} else if (channel != null) {
 					channel.editMessageById(messageId, newContent).queue(
 							_ -> System.out.println("Successfully edited message " + messageId),
 							error -> System.err
@@ -2079,11 +2093,11 @@ public class ListeningEvent {
 				final long frist = System.currentTimeMillis() + CWL_PRUEFFRIST_MS;
 				Message sentMessage = sendMessageToChannelAndReturn(result.message + cwlPruefHinweis(frist));
 
-				if (sentMessage != null) {
+				{ // Review 09.12.2026: Prüfung auch ohne gesendete Meldung (Block war „if (sentMessage != null)“)
 					final String clanTag = clan.getTag();
 					final int finalCompletedRound = targetRound;
 					final String finalWarTag = targetWarTag;
-					final long messageId = sentMessage.getIdLong();
+					final long messageId = nachpruefNachrichtId(sentMessage);
 					final String channelId = getChannelID();
 					final ListeningEvent thisEvent = this;
 					final String originalMessage = result.message;
@@ -2381,9 +2395,16 @@ public class ListeningEvent {
 		return erster == null || !erster.has("startTime");
 	}
 
-	private void handleRaidEvent(Clan clan) {
+	void handleRaidEvent(Clan clan) {
 		// Get raid status - we need to handle both ongoing and recently ended raids
 		org.json.JSONObject raidJson = clan.getRaidJsonFull();
+		// Bei API-Ausfall liefert getRaidJsonFull {"items":[{"state":"ended"}]}: das las sich
+		// als beendeter Raid, die District-Analyse fand kein attackLog und das Event endete
+		// still als „fired“ – ohne Nachprüfung, ohne Kickpunkte (Review 09.12.2026).
+		// Werfen → executeEventWithRetry wiederholt.
+		if (raidDatenFehlen(raidJson)) {
+			throw new IllegalStateException("Raid-Daten für " + clan.getTag() + " nicht abrufbar (API-Ausfall)");
+		}
 		org.json.JSONArray items = raidJson.getJSONArray("items");
 		if (items.length() == 0) {
 			return;
@@ -4385,9 +4406,9 @@ public class ListeningEvent {
 
 		if (isEndOfWarEvent) {
 			Message sentMessage = sendMessageToChannelAndReturn(result.message);
-			if (sentMessage != null) {
+			{ // Review 09.12.2026: Prüfung auch ohne gesendete Meldung (Block war „if (sentMessage != null)“)
 				final String clanTag = clan.getTag();
-				final long messageId = sentMessage.getIdLong();
+				final long messageId = nachpruefNachrichtId(sentMessage);
 				final String channelId = getChannelID();
 				final ListeningEvent thisEvent = this;
 				final String originalMessage = result.message;
@@ -4487,9 +4508,9 @@ public class ListeningEvent {
 		if (isEndOfWarEvent) {
 			final long frist = System.currentTimeMillis() + CWL_PRUEFFRIST_MS;
 			Message sentMessage = sendMessageToChannelAndReturn(result.message + cwlPruefHinweis(frist));
-			if (sentMessage != null) {
+			{ // Review 09.12.2026: Prüfung auch ohne gesendete Meldung (Block war „if (sentMessage != null)“)
 				final String clanTag = clan.getTag();
-				final long messageId = sentMessage.getIdLong();
+				final long messageId = nachpruefNachrichtId(sentMessage);
 				final String channelId = getChannelID();
 				final ListeningEvent thisEvent = this;
 				final String originalMessage = result.message;
