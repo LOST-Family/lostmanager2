@@ -130,4 +130,17 @@ public class ApiUtil {
             return new ApiResponse(-1, e.getMessage());
         }
     }
+	/**
+	 * 403 heißt bei der CoC-API zweierlei: privater Kriegslog ({@code accessDenied},
+	 * „clan war log is private“ – eine echte Antwort) oder ein Zugangsproblem des
+	 * Bots (Key passt nicht zur IP: {@code accessDenied.invalidIp}; Key ungültig:
+	 * „Invalid authorization“). Das zweite ist ein Ausfall, kein „kein Krieg“
+	 * (Review 09.12.2026: sonst endeten Kickpunkt-Events als condition_gone).
+	 */
+	public static boolean istZugangsfehler(int status, String body) {
+		if (status != 403 || body == null) {
+			return false;
+		}
+		return body.contains("accessDenied.invalidIp") || body.contains("Invalid authorization");
+	}
 }
