@@ -724,6 +724,12 @@ public class Player {
 					}
 				} else {
 					System.err.println("Exception: " + e.getMessage());
+					// Auch Netzfehler/Zeitüberschreitung nach allen Versuchen ist ein Ausfall:
+					// vorher griff die Pause nur bei 5xx, und bei hartem Proxy-/Netzausfall
+					// kostete JEDE Abfrage bis zu 4 × 15 s (Review 09.12.2026).
+					if (e instanceof IOException) {
+						ApiUtil.PAUSE.ausfall(-1);
+					}
 					return null;
 				}
 			}
