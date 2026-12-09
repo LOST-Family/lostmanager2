@@ -548,7 +548,11 @@ public class Player {
 
 	public HashMap<Type, ArrayList<AchievementData>> getAchievementDatasDB() {
 		if (achievementDatasInDB == null) {
-			String jsonindb = DBUtil.getValueFromSQL("SELECT data FROM achievements WHERE tag = ?", String.class, tag);
+			// Eigene Abfrage: DBUtil.getValueFromSQL liefert bei SQL-Fehler null, und das
+			// galt hier als „noch keine Zeile“ – addAchievementDataToDB schrieb danach
+			// per UPDATE nur den neuen Punkt zurück, die ganze WINS-/CLANGAMES-Historie
+			// des Spielers war weg (Review 09.12.2026). Jetzt wirft ein Lesefehler.
+			String jsonindb = achievementJsonLesen(tag);
 			if (jsonindb != null) {
 				ObjectMapper mapper = new ObjectMapper();
 				try {
@@ -572,6 +576,19 @@ public class Player {
 			}
 		}
 		return achievementDatasInDB;
+	}
+
+	/** @return die gespeicherte JSON-Historie, null wenn es keine Zeile gibt; wirft bei SQL-Fehler. */
+	static String achievementJsonLesen(String tag) {
+		try (PreparedStatement ps = Connection.getConnection()
+				.prepareStatement("SELECT data FROM achievements WHERE tag = ?")) {
+			ps.setString(1, tag);
+			try (ResultSet rs = ps.executeQuery()) {
+				return rs.next() ? rs.getString(1) : null;
+			}
+		} catch (SQLException e) {
+			throw new IllegalStateException("Erfolgsdaten von " + tag + " nicht lesbar: " + e.getMessage(), e);
+		}
 	}
 
 	// Helpers
