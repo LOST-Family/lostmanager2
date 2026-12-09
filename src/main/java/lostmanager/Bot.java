@@ -1090,7 +1090,7 @@ public class Bot extends ListenerAdapter {
 				return;
 			}
 		} catch (final Exception e) {
-			System.err.println("Could not claim event " + le.getId() + ": " + e.getMessage());
+			System.err.println("Event " + le.getId() + " NICHT gefeuert, Anspruch gescheitert: " + e.getMessage());
 			return;
 		}
 

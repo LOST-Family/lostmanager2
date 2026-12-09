@@ -434,12 +434,31 @@ public class ListeningEvent {
 	 * @return true, wenn dieser Lauf den Anlass bekommen hat
 	 */
 	public boolean claimFiring(long fireTarget, long toleranz) {
-		Tuple<Long, Integer> ergebnis = DBUtil.executeUpdate(
-				"UPDATE listening_events SET last_fire_target = ?, last_fired_at = ?, last_fire_result = ? "
-						+ "WHERE id = ? AND (last_fire_target IS NULL OR abs(last_fire_target - ?) >= ?)",
-				fireTarget, System.currentTimeMillis(), RESULT_RUNNING, id, fireTarget, toleranz);
-		return ergebnis != null && ergebnis.getSecond() != null && ergebnis.getSecond() == 1;
+		// DBUtil liefert bei einem SQL-Fehler null. Das ist NICHT „schon beansprucht“:
+		// vorher endete ein Event so still (Log „bereits beansprucht“), wenn die
+		// Datenbank genau zur Feuerzeit nicht antwortete (Review 09.12.2026).
+		for (int versuch = 1;; versuch++) {
+			Tuple<Long, Integer> ergebnis = DBUtil.executeUpdate(
+					"UPDATE listening_events SET last_fire_target = ?, last_fired_at = ?, last_fire_result = ? "
+							+ "WHERE id = ? AND (last_fire_target IS NULL OR abs(last_fire_target - ?) >= ?)",
+					fireTarget, System.currentTimeMillis(), RESULT_RUNNING, id, fireTarget, toleranz);
+			if (ergebnis != null && ergebnis.getSecond() != null) {
+				return ergebnis.getSecond() == 1;
+			}
+			if (versuch >= ANSPRUCH_VERSUCHE) {
+				throw new IllegalStateException("Anspruch für Event " + id + " nicht speicherbar (Datenbankfehler)");
+			}
+			try {
+				Thread.sleep(ANSPRUCH_PAUSE_MS);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				throw new IllegalStateException("Anspruch für Event " + id + " unterbrochen", e);
+			}
+		}
 	}
+
+	static int ANSPRUCH_VERSUCHE = 3;
+	static long ANSPRUCH_PAUSE_MS = 2000;
 
 	public void markFired(long fireTarget, String result) {
 		DBUtil.executeUpdate(
