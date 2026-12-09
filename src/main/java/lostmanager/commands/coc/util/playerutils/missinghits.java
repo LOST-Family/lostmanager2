@@ -134,21 +134,18 @@ public class missinghits extends ListenerAdapter {
 
                 CompletableFuture.allOf(accountFutures.toArray(new CompletableFuture[0])).join();
 
+                List<String> bloecke = new ArrayList<>();
                 for (CompletableFuture<String> fut : accountFutures) {
                     String result = fut.join();
                     if (!result.isEmpty()) {
-                        report.append(result);
+                        bloecke.add(result.stripTrailing() + "\n");
                         overallFoundMissingHits = true;
                     }
                 }
-
-                if (overallFoundMissingHits) {
-                    event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed("Missing Hits",
-                            report.toString(), MessageUtil.EmbedType.INFO)).queue();
-                } else {
-                    event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed("Missing Hits",
-                            "Du hast aktuell keine fehlenden Angriffe!", MessageUtil.EmbedType.SUCCESS)).queue();
-                }
+                // Review 09.12.2026: ungekürzt warf buildEmbed ab etwa 17 Accounts (> 4096 Zeichen).
+                lostmanager.util.LangeListe.anhaengen(report, bloecke, lostmanager.util.LangeListe.BESCHREIBUNG_WEICH);
+                event.getHook().editOriginalEmbeds(antwort(overallFoundMissingHits, report.toString(),
+                        lostmanager.apiutil.ApiUtil.PAUSE.aktiv())).queue();
 
             } catch (Exception e) {
                 event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed("Fehler",
@@ -369,10 +366,10 @@ public class missinghits extends ListenerAdapter {
 
     private String checkClanGames(Player player) {
         ZonedDateTime gamesStart = Bot.getPrevious22thAt7am();
-        ZonedDateTime gamesEnd = Bot.getPrevious28thAt12pm();
         ZonedDateTime now = ZonedDateTime.now();
+        ZonedDateTime gamesEnd = clanGamesEnde(gamesStart);
 
-        if (now.isAfter(gamesStart) && now.isBefore(gamesEnd)) {
+        if (clanGamesLaeuft(gamesStart, now)) {
             try {
                 JSONObject playerJson = new JSONObject(player.getJson());
                 JSONArray achievements = playerJson.getJSONArray("achievements");
@@ -402,6 +399,40 @@ public class missinghits extends ListenerAdapter {
                 /* ignore */ }
         }
         return "";
+    }
+
+    /**
+     * Review 09.12.2026: Bei CoC-API-Ausfall liefern die Abrufe null bzw. „keine CWL“, und
+     * der Befehl meldete grün „keine fehlenden Angriffe“. Läuft gerade eine API-Pause,
+     * steht das jetzt dabei, statt Entwarnung zu geben.
+     */
+    static net.dv8tion.jda.api.entities.MessageEmbed antwort(boolean gefunden, String bericht, boolean apiAusfall) {
+        String hinweis = "\n⚠️ Die CoC-API ist gerade nicht erreichbar – die Angaben sind unvollständig.";
+        if (gefunden) {
+            return MessageUtil.buildEmbed("Missing Hits", apiAusfall ? bericht + hinweis : bericht,
+                    MessageUtil.EmbedType.INFO);
+        }
+        if (apiAusfall) {
+            return MessageUtil.buildEmbed("Missing Hits",
+                    "Die CoC-API ist gerade nicht erreichbar, fehlende Angriffe lassen sich nicht prüfen. "
+                            + "Bitte später erneut versuchen.",
+                    MessageUtil.EmbedType.ERROR);
+        }
+        return MessageUtil.buildEmbed("Missing Hits", "Du hast aktuell keine fehlenden Angriffe!",
+                MessageUtil.EmbedType.SUCCESS);
+    }
+
+    /**
+     * Review 09.12.2026: vorher war das Ende Bot.getPrevious28thAt12pm() – während der
+     * Clan Games (22.–28.) ist das der 28. des VORmonats, das Fenster war also nie offen
+     * und /missinghits zeigte die Clan Games nie an. Ende ist der 28. desselben Monats.
+     */
+    static ZonedDateTime clanGamesEnde(ZonedDateTime gamesStart) {
+        return gamesStart.withDayOfMonth(28).withHour(12).withMinute(0).withSecond(0).withNano(0);
+    }
+
+    static boolean clanGamesLaeuft(ZonedDateTime gamesStart, ZonedDateTime now) {
+        return now.isAfter(gamesStart) && now.isBefore(clanGamesEnde(gamesStart));
     }
 
     private String getProgressBar(int current, int total) {
