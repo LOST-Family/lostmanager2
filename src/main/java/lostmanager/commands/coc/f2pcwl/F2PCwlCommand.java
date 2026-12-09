@@ -158,6 +158,11 @@ public class F2PCwlCommand extends ListenerAdapter {
 		Time startTime = null;
 		if (startRaw != null) {
 			try {
+				// Review 09.12.2026: Time.valueOf ist nachsichtig ("25:99" wurde still zu 02:39
+				// am Folgetag), darum vorher streng prüfen.
+				if (!startzeitGueltig(startRaw)) {
+					throw new IllegalArgumentException(startRaw);
+				}
 				// Erlaubt "18:00" wie "18:00:00"
 				startTime = Time.valueOf(startRaw.length() == 5 ? startRaw + ":00" : startRaw);
 			} catch (final IllegalArgumentException e) {
@@ -1135,5 +1140,10 @@ public class F2PCwlCommand extends ListenerAdapter {
 	private Integer optInt(SlashCommandInteractionEvent event, String name) {
 		OptionMapping opt = event.getOption(name);
 		return opt == null ? null : opt.getAsInt();
+	}
+
+	/** HH:MM oder HH:MM:SS mit echten Uhrzeiten (00:00 bis 23:59). */
+	static boolean startzeitGueltig(String roh) {
+		return roh != null && roh.matches("([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?");
 	}
 }
