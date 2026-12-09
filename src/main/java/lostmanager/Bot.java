@@ -1405,6 +1405,8 @@ public class Bot extends ListenerAdapter {
 							continue;
 						}
 						String currentState = cwJson.getString("state");
+						// Zustand frisch gesehen: ein Neuaufbau darf den gemerkten Zustand behalten.
+						cwZustandGesehen(clanTag, System.currentTimeMillis());
 
 						// Check if war just started (only once per clan). Aus "unbekannt" (keine
 						// API-Antwort seit dem Start) zählt ein laufender Krieg nur, wenn seine
@@ -1530,7 +1532,7 @@ public class Bot extends ListenerAdapter {
 				// überschrieb es den bekannten Zustand mit dem aktuellen, und ein Krieg,
 				// der seit dem letzten Poll begonnen hatte, galt nie als Start – CW-Spender
 				// und Filler fielen für ihn aus (Review 09.12.2026).
-				if (startzustandMerken(clanTag, currentState)) {
+				if (startzustandMerken(clanTag, currentState, System.currentTimeMillis())) {
 					System.out.println("Initialized CW state for clan " + clanTag + ": " + currentState);
 				}
 			} catch (final Exception e) {
@@ -1561,9 +1563,35 @@ public class Bot extends ListenerAdapter {
 		}
 	}
 
-	/** Trägt den Zustand beim (Neu-)Aufbau nur ein, wenn noch keiner bekannt ist. */
-	static boolean startzustandMerken(String clanTag, String zustand) {
-		return cwLastStates.putIfAbsent(clanTag, zustand) == null;
+	/**
+	 * Wann der gemerkte Zustand eines Clans zuletzt bestätigt wurde (Poll mit
+	 * API-Antwort oder Eintrag beim Aufbau). Zweitprüfung 09.12.2026: Der Poll
+	 * frischt nur Clans MIT Start-Auslöser auf. Bei allen anderen blieb der
+	 * Zustand vom Bot-Start stehen; kam später ein Start-Auslöser dazu, galt ein
+	 * längst laufender Krieg als „gerade begonnen“ (notInWar → inWar) und feuerte.
+	 */
+	private static final java.util.Map<String, Long> cwZustandStand = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/** So lange gilt ein gemerkter Zustand als frisch (Poll alle 2 min, Puffer für API-Pausen). */
+	static final long CW_ZUSTAND_FRISCH_MS = 60 * 60 * 1000L;
+
+	static void cwZustandGesehen(String clanTag, long jetzt) {
+		cwZustandStand.put(clanTag, jetzt);
+	}
+
+	/**
+	 * Trägt den Zustand beim (Neu-)Aufbau ein – außer ein frisch bestätigter ist
+	 * schon bekannt: den behalten, sonst ginge ein Kriegsbeginn seit dem letzten
+	 * Poll verloren. Ein veralteter (vom Poll nie aufgefrischter) wird ersetzt.
+	 */
+	static boolean startzustandMerken(String clanTag, String zustand, long jetzt) {
+		Long stand = cwZustandStand.get(clanTag);
+		if (cwLastStates.containsKey(clanTag) && stand != null && jetzt - stand <= CW_ZUSTAND_FRISCH_MS) {
+			return false;
+		}
+		cwLastStates.put(clanTag, zustand);
+		cwZustandStand.put(clanTag, jetzt);
+		return true;
 	}
 
 	/** Nur für Tests. */
