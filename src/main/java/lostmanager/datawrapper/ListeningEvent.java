@@ -1940,7 +1940,10 @@ public class ListeningEvent {
 					channel.sendMessage(truncateForDiscord(newContent)).queue(null,
 							error -> System.err.println("Prüfergebnis nicht gepostet: " + error.getMessage()));
 				} else if (channel != null) {
-					channel.editMessageById(messageId, newContent).queue(
+					// Zweitprüfung 09.12.2026: Senden kürzt seit heute, Bearbeiten noch nicht – bei
+					// langen Kriegen warf editMessageById (> 2000 Zeichen) und die Meldung blieb
+					// auf dem ungeprüften Stand stehen. Bereits gekürzter Text bleibt unverändert.
+					channel.editMessageById(messageId, truncateForDiscord(newContent)).queue(
 							_ -> System.out.println("Successfully edited message " + messageId),
 							error -> System.err
 									.println("Failed to edit message " + messageId + ": " + error.getMessage()));
@@ -3059,7 +3062,7 @@ public class ListeningEvent {
 	 * Truncates a message to fit into a single Discord message (2000 char limit)
 	 * so it can be posted and later edited during verification.
 	 */
-	private static String truncateForDiscord(String message) {
+	static String truncateForDiscord(String message) {
 		return truncateForDiscord(message, "");
 	}
 
@@ -3068,7 +3071,7 @@ public class ListeningEvent {
 	 * The footer (e.g. verification status notes) is always kept - only the body
 	 * is shortened.
 	 */
-	private static String truncateForDiscord(String message, String footer) {
+	static String truncateForDiscord(String message, String footer) {
 		if (message.length() + footer.length() <= 1900) {
 			return message + footer;
 		}
