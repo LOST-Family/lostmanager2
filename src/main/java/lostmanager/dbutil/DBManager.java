@@ -11,6 +11,10 @@ import net.dv8tion.jda.api.interactions.commands.Command;
 
 public class DBManager {
 
+	/** Höchstlänge eines Kickpunkt-Grunds: so lang darf ein Autocomplete-Vorschlag sein. */
+	public static final int GRUND_MAX = 100;
+
+
 	public enum InClanType {
 		INCLAN, NOTINCLAN, ALL
 	}
@@ -37,7 +41,9 @@ public class DBManager {
 				while (rs.next()) {
 					String name = rs.getString("name");
 
-					if (name.toLowerCase().contains(input.toLowerCase())) {
+					// Command.Choice wirft ab 101 Zeichen – dann bekam der Clan gar keine
+					// Vorschläge mehr (Review 09.12.2026). Solche Gründe überspringen.
+					if (name.length() <= GRUND_MAX && name.toLowerCase().contains(input.toLowerCase())) {
 						choices.add(new Command.Choice(name, name));
 						if (choices.size() == 25) {
 							break;

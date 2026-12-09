@@ -41,6 +41,15 @@ public class kpaddreason extends ListenerAdapter {
 		String clantag = clanOption.getAsString();
 		int amount = amountoption.getAsInt();
 
+		if (reason.length() > lostmanager.dbutil.DBManager.GRUND_MAX) {
+			// Alte Registrierung ohne Höchstlänge (Review 09.12.2026): ein längerer Grund
+			// ließ das Autocomplete des Clans für alle Gründe ausfallen.
+			event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
+					"Der Grund darf höchstens " + lostmanager.dbutil.DBManager.GRUND_MAX + " Zeichen lang sein.",
+					MessageUtil.EmbedType.ERROR)).queue();
+			return;
+		}
+
 		User userexecuted = new User(event.getUser().getId());
 		if (!userexecuted.isColeaderOrHigherInClan(clantag)) {
 			event.getHook()
@@ -69,8 +78,12 @@ public class kpaddreason extends ListenerAdapter {
 			return;
 		}
 
-		DBUtil.executeUpdate("INSERT INTO kickpoint_reasons (name, clan_tag, amount) VALUES (?, ?, ?)", reason, clantag,
-				amount);
+		if (DBUtil.executeUpdate("INSERT INTO kickpoint_reasons (name, clan_tag, amount) VALUES (?, ?, ?)", reason,
+				clantag, amount) == null) {
+			event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
+					"Speichern gescheitert (Datenbankfehler).", MessageUtil.EmbedType.ERROR)).queue();
+			return;
+		}
 
 		String desc = "Der Kickpunkt-Grund wurde als Vorlage hinzugefügt.\n";
 		desc += "Grund: " + reason + "\n";
