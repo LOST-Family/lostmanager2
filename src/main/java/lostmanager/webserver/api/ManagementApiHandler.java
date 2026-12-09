@@ -699,6 +699,9 @@ public class ManagementApiHandler implements HttpHandler {
 			return error("Missing required fields: discordUserId, clanTag, reason, amount", 400);
 		}
 		int amount = json.getInt("amount");
+		if (reason.length() > lostmanager.dbutil.DBManager.GRUND_MAX) {
+			return error("Reason too long (max " + lostmanager.dbutil.DBManager.GRUND_MAX + " characters)", 400);
+		}
 
 		User user = new User(discordUserId);
 		if (!user.isColeaderOrHigherInClan(clanTag)) {
@@ -715,8 +718,10 @@ public class ManagementApiHandler implements HttpHandler {
 			return error("Kickpoint reason already exists", 400);
 		}
 
-		DBUtil.executeUpdate("INSERT INTO kickpoint_reasons (name, clan_tag, amount) VALUES (?, ?, ?)",
-				reason, clanTag, amount);
+		if (DBUtil.executeUpdate("INSERT INTO kickpoint_reasons (name, clan_tag, amount) VALUES (?, ?, ?)",
+				reason, clanTag, amount) == null) {
+			return error("Database error", 500);
+		}
 
 		JSONObject response = new JSONObject();
 		response.put("success", true);

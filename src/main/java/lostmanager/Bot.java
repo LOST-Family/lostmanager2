@@ -264,7 +264,9 @@ public class Bot extends ListenerAdapter {
 									.addOptions(new OptionData(OptionType.STRING, "clan",
 											"Der Clan, für welchen dieser erstellt wird.", true).setAutoComplete(true))
 									.addOptions(
-											new OptionData(OptionType.STRING, "reason", "Der angezeigte Grund.", true))
+											// Autocomplete-Auswahl (Command.Choice) darf höchstens 100 Zeichen
+											new OptionData(OptionType.STRING, "reason", "Der angezeigte Grund.", true)
+													.setMaxLength(lostmanager.dbutil.DBManager.GRUND_MAX))
 									.addOptions(new OptionData(OptionType.INTEGER, "amount",
 											"Die Anzahl der Kickpunkte.", true)),
 
