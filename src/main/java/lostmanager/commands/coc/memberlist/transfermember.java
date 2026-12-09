@@ -404,15 +404,45 @@ public class transfermember extends ListenerAdapter {
 	/**
 	 * Executes the actual transfer of a player from one clan to another.
 	 */
-	@SuppressWarnings("null")
 	private void executeTransfer(net.dv8tion.jda.api.interactions.InteractionHook hook, Player player, Clan playerclan,
 			Clan newclan, String playertag, String clantag, String newclantag, String title, String approverId) {
+		// Review 09.12.2026: vorher ohne Fang – eine NPE nach dem UPDATE (Spieler seit der
+		// Anfrage entlinkt, getInfoString bei API-Ausfall) ließ „denkt nach…“ für immer stehen,
+		// verschoben war er trotzdem, die Rollen nicht angepasst.
+		try {
+			if (player.getUser() == null) {
+				hook.editOriginalEmbeds(MessageUtil.buildEmbed(title,
+						"Der Spieler ist nicht mehr verlinkt – nichts verschoben.", MessageUtil.EmbedType.ERROR))
+						.queue();
+				return;
+			}
+			executeTransferIntern(hook, player, playerclan, newclan, playertag, clantag, newclantag, title,
+					approverId);
+		} catch (final Throwable t) {
+			System.err.println("transfermember " + playertag + ": " + t);
+			hook.editOriginalEmbeds(MessageUtil.buildEmbed(title,
+					"Unerwarteter Fehler beim Verschieben (" + t.getClass().getSimpleName()
+							+ "). Bitte den Stand mit /memberstatus prüfen.",
+					MessageUtil.EmbedType.ERROR)).queue();
+		}
+	}
+
+	@SuppressWarnings("null")
+	private void executeTransferIntern(net.dv8tion.jda.api.interactions.InteractionHook hook, Player player,
+			Clan playerclan, Clan newclan, String playertag, String clantag, String newclantag, String title,
+			String approverId) {
 
 		Player.RoleType role = player.getRoleDB();
 
-		DBUtil.executeUpdate(
+		lostmanager.util.Tuple<Long, Integer> geschrieben = DBUtil.executeUpdate(
 				"UPDATE clan_members SET clan_tag = ?, clan_role = ?, joined_at = NOW() WHERE player_tag = ?",
 				newclantag, "member", playertag);
+		if (geschrieben == null || geschrieben.getSecond() == null || geschrieben.getSecond() < 1) {
+			hook.editOriginalEmbeds(MessageUtil.buildEmbed(title,
+					"Speichern in der Datenbank fehlgeschlagen – nichts verschoben.", MessageUtil.EmbedType.ERROR))
+					.queue();
+			return;
+		}
 
 		String desc = "";
 		if (approverId != null) {
