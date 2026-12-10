@@ -1820,7 +1820,13 @@ public class ListeningEvent {
 		org.json.JSONArray members = clanData.getJSONArray("members");
 
 		StringBuilder message = new StringBuilder();
-		message.append("## ").append(clan.getNameAPI()).append(" Clankrieg - ");
+		// Name aus dem Krieg selbst (steht schon vor uns); getNameAPI ist ein eigener Abruf, dessen Ausfall
+		// (NPE) die ganze Prüfung samt Kickpunkten abbrach, obwohl die Kriegsdaten da waren.
+		String clanName = clanData.optString("name", "");
+		if (clanName.isEmpty()) {
+			clanName = clan.getDisplayName() != null ? clan.getDisplayName() : clan.getTag();
+		}
+		message.append("## ").append(clanName).append(" Clankrieg - ");
 
 		if (!isVerificationPhase && getDurationUntilEnd() > 0) {
 			int secondsLeft = (int) (getDurationUntilEnd() / 1000);
