@@ -59,6 +59,13 @@ public class ListeningEvent {
 	 * for CWL.
 	 */
 	public static final String SETTING_STARFAILS_FREE_HITS = "starfails_free_hits";
+	/**
+	 * Monatsauswertungen (Season Wins, CW-Anzahl, Clanspiele): ab wie vielen Tagen
+	 * Abmeldung (ohne Pings) im gewerteten Zeitraum jemand ausgenommen ist. Fehlt
+	 * die Einstellung, zählt wie bisher nur, ob er im Augenblick der Auswertung
+	 * abgemeldet ist. Siehe {@link lostmanager.util.AbmeldeRegel}.
+	 */
+	public static final String SETTING_SIGNOFF_MIN_DAYS = "signoff_min_days";
 	/** Minimum number of clan wars a member has to be in the lineup of per season. */
 	public static final String SETTING_CW_MIN_COUNT = "cw_min_count";
 	/**
@@ -289,6 +296,28 @@ public class ListeningEvent {
 		return raw == 1L;
 	}
 
+	/**
+	 * Nimmt eine Abmeldung den Spieler von der Auswertung des Zeitraums [von, bis)
+	 * aus? Ohne {@link #SETTING_SIGNOFF_MIN_DAYS} genau wie bisher (Stichtag).
+	 */
+	boolean abmeldungNimmtAus(String playerTag, long von, long bis) {
+		MemberSignoff signoff = new MemberSignoff(playerTag);
+		boolean jetzt = signoff.isActive() && !signoff.isReceivePings();
+		Long mindestTage = getSetting(SETTING_SIGNOFF_MIN_DAYS, null);
+		if (mindestTage == null || mindestTage <= 0) {
+			return jetzt;
+		}
+		// Bei einer Erinnerung vor dem Ende zählt nur, was schon vergangen ist.
+		long ende = Math.min(bis, System.currentTimeMillis());
+		java.util.List<lostmanager.util.AbmeldeRegel.Zeitraum> zeitraeume = MemberSignoff.zeitraeume(playerTag,
+				new java.sql.Timestamp(von), new java.sql.Timestamp(ende));
+		if (zeitraeume == null) {
+			return jetzt; // Verlauf nicht lesbar: lieber wie bisher als gar nicht
+		}
+		return lostmanager.util.AbmeldeRegel.ausgenommen(mindestTage, jetzt,
+				lostmanager.util.AbmeldeRegel.abgedeckt(zeitraeume, von, ende));
+	}
+
 	public Long getTimestamp() {
 		if (timestamptofire == null) {
 			// Special case for "start" triggers (duration = -1)
@@ -358,6 +387,42 @@ public class ListeningEvent {
 			}
 		}
 		return timestamptofire;
+	}
+
+	/**
+	 * Feuerzeit des letzten, schon vergangenen Anlasses - nur für Typen, bei denen
+	 * {@link #getTimestamp()} nach dem Anlass sofort zum nächsten springt und ein
+	 * verpasster Anlass deshalb nie als überfällig auftaucht: CWL-Tag (der nächste
+	 * Kampftag), Saisonende (der nächste Monat), Clanspiele (der nächste 28.) und
+	 * Raid (nach dem Ende gar keiner). Beim CW bleibt der beendete Krieg als
+	 * {@code warEnded} stehen, dort greift die normale Toleranz.
+	 *
+	 * Backlog 16.11.2026, Frage 2: lief der Bot im Fenster vor so einem Anlass nicht
+	 * (Neustart, Absturz, API-Ausfall genau zur Feuerzeit), fiel die Auswertung ohne
+	 * jede Spur aus. Der Poller vergleicht das hier mit {@code last_fire_target}.
+	 *
+	 * @return Feuerzeit in ms, null wenn es keinen gibt oder der Typ ihn nicht braucht
+	 */
+	public Long getVorigeFeuerzeit(long jetzt) {
+		Long dauer = getDurationUntilEnd();
+		LISTENINGTYPE type = getListeningType();
+		if (dauer == null || dauer < 0 || type == null) {
+			return null;
+		}
+		Long ende = switch (type) {
+			case SEASONEND -> lostmanager.util.SeasonUtil
+					.seasonStart(java.time.YearMonth.from(Instant.ofEpochMilli(jetzt).atOffset(ZoneOffset.UTC)))
+					.getTime();
+			case CS -> Clan.cgEndeVoriges(Instant.ofEpochMilli(jetzt).atZone(java.time.ZoneId.systemDefault()));
+			case CWLDAY -> (cachedClan != null ? cachedClan : new Clan(getClanTag())).getCWLLetztesTagesendeMillis();
+			case RAID -> {
+				Clan c = cachedClan != null ? cachedClan : new Clan(getClanTag());
+				// Nur nach dem Raid: während er läuft, liefert getTimestamp() den Anlass.
+				yield c.RaidActive() || c.didApiRequestFail() ? null : c.getRaidEndTimeMillis();
+			}
+			default -> null;
+		};
+		return ende == null ? null : ende - dauer;
 	}
 
 	// ---------------------------------------------------------------------------
@@ -696,8 +761,8 @@ public class ListeningEvent {
 			}
 
 			// Skip signed-off members
-			MemberSignoff signoff = new MemberSignoff(p.getTag());
-			if (signoff.isActive() && !signoff.isReceivePings()) {
+			// Abmeldung: Stichtag oder Zeitraum, je nach signoff_min_days (AbmeldeRegel)
+			if (abmeldungNimmtAus(p.getTag(), window.getStartMillis(), window.getEndMillis())) {
 				continue;
 			}
 
@@ -916,8 +981,8 @@ public class ListeningEvent {
 			}
 
 			// Skip signed-off members
-			MemberSignoff signoff = new MemberSignoff(p.getTag());
-			if (signoff.isActive() && !signoff.isReceivePings()) {
+			// Abmeldung: Stichtag oder Zeitraum, je nach signoff_min_days (AbmeldeRegel)
+			if (abmeldungNimmtAus(p.getTag(), lostmanager.util.SeasonUtil.seasonStart(season).getTime(), seasonEndMillis)) {
 				continue;
 			}
 
@@ -1065,8 +1130,8 @@ public class ListeningEvent {
 				continue;
 			}
 
-			MemberSignoff signoff = new MemberSignoff(p.getTag());
-			if (signoff.isActive() && !signoff.isReceivePings()) {
+			// Abmeldung: Stichtag oder Zeitraum, je nach signoff_min_days (AbmeldeRegel)
+			if (abmeldungNimmtAus(p.getTag(), seasonStart.getTime(), seasonEnd.getTime())) {
 				continue;
 			}
 
@@ -1478,55 +1543,128 @@ public class ListeningEvent {
 		Instant instant = Instant.from(formatter.parse(endTimeStr));
 		java.time.OffsetDateTime endTime = java.time.OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
 
-		StringBuilder message = new StringBuilder();
-		message.append("## Filler in ").append(clan.getInfoString()).append("\n\n");
-
-		boolean hasOptedOut = false;
-		ArrayList<String> fillerTags = new ArrayList<>();
-
-		// Check each war member to see if they have opted out
+		java.util.LinkedHashMap<String, String> namen = new java.util.LinkedHashMap<>();
 		for (int i = 0; i < members.length(); i++) {
 			org.json.JSONObject member = members.getJSONObject(i);
-			String tag = member.getString("tag");
+			namen.put(member.getString("tag"), member.optString("name", null));
+		}
 
-			try {
-				Player player = new Player(tag);
+		FillerPruefung pruefung = fillerPruefen(new ArrayList<>(namen.keySet()), tag -> {
+			Player player = new Player(tag);
+			// Hidden co-leaders are skipped
+			if (player.isHiddenColeader()) {
+				return null;
+			}
+			// Opted out (warPreference = "out") = filler
+			return !player.getWarPreference();
+		}, FILLER_PAUSEN_MS, Thread::sleep);
 
-				// Skip hidden co-leaders
-				if (player.isHiddenColeader()) {
-					continue;
+		// Save fillers to database for this war. Wer nicht prüfbar war, kommt mit hinein:
+		// ohne cw_fillers-Eintrag bekäme er am Kriegsende für fehlende Angriffe den
+		// Kickpunkt, obwohl niemand weiß, ob er Filler war (Backlog 16.11.2026, Frage 3).
+		java.sql.Timestamp endTimeTs = java.sql.Timestamp.from(endTime.toInstant());
+		ArrayList<String> zuSpeichern = new ArrayList<>(pruefung.filler);
+		zuSpeichern.addAll(pruefung.unpruefbar);
+		for (String tag : zuSpeichern) {
+			// Store with war end time as identifier
+			DBUtil.executeUpdate(
+					"INSERT INTO cw_fillers (clan_tag, player_tag, war_end_time) VALUES (?, ?, ?) ON CONFLICT (clan_tag, player_tag, war_end_time) DO NOTHING",
+					clan.getTag(), tag, endTimeTs);
+		}
+
+		sendMessageToChannel(fillerMeldung(clan.getInfoString(), pruefung, namen));
+	}
+
+	/** Pausen vor dem 2. und 3. Durchgang über die Spieler, deren Profil nicht kam. */
+	static long[] FILLER_PAUSEN_MS = { 20_000L, 60_000L };
+
+	/** Ergebnis der Filler-Prüfung, Reihenfolge wie in der Kriegsaufstellung. */
+	static final class FillerPruefung {
+		final ArrayList<String> filler = new ArrayList<>();
+		/** Profil auch nach allen Durchgängen nicht lesbar (API-Ausfall, Feld fehlt). */
+		final ArrayList<String> unpruefbar = new ArrayList<>();
+	}
+
+	@FunctionalInterface
+	interface KriegsVorliebe {
+		/** true = Filler (ausgetragen), false = nicht, null = übergehen. Wirft, wenn nicht lesbar. */
+		Boolean istFiller(String tag) throws Exception;
+	}
+
+	/**
+	 * Prüft jeden Spieler; wessen Profil nicht kam, wird nach einer Pause erneut
+	 * gefragt. Vorher fiel ein Spieler bei der ersten gescheiterten Abfrage still
+	 * heraus und stand nicht in cw_fillers (18.11.2026: zwölf Spieler nach einer
+	 * API-Wartung, „Error checking war preference … null“).
+	 */
+	static FillerPruefung fillerPruefen(java.util.List<String> tags, KriegsVorliebe vorliebe, long[] pausen,
+			lostmanager.util.StartAusloeser.Warten warten) {
+		java.util.Map<String, Boolean> ergebnis = new java.util.HashMap<>();
+		java.util.Set<String> uebergehen = new java.util.HashSet<>();
+		ArrayList<String> offen = new ArrayList<>(tags);
+		for (int durchgang = 0; !offen.isEmpty(); durchgang++) {
+			if (durchgang > 0) {
+				if (durchgang > pausen.length) {
+					break;
 				}
-
-				// Check if this player has opted out (warPreference = "out")
-				boolean isOptedOut = !player.getWarPreference();
-
-				if (isOptedOut) {
-					hasOptedOut = true;
-					fillerTags.add(tag);
-					message.append("- ").append(player.getInfoStringAPI());
-					message.append("\n");
+				System.out.println("Filler: " + offen.size() + " Profil(e) nicht lesbar, neuer Versuch in "
+						+ pausen[durchgang - 1] / 1000 + " s");
+				try {
+					warten.warten(pausen[durchgang - 1]);
+				} catch (final InterruptedException e) {
+					Thread.currentThread().interrupt();
+					break;
 				}
-			} catch (Exception e) {
-				System.err.println("Error checking war preference for player " + tag + ": " + e.getMessage());
+			}
+			ArrayList<String> nochOffen = new ArrayList<>();
+			for (String tag : offen) {
+				try {
+					Boolean filler = vorliebe.istFiller(tag);
+					if (filler == null) {
+						uebergehen.add(tag);
+					} else {
+						ergebnis.put(tag, filler);
+					}
+				} catch (final Exception e) {
+					System.err.println("Error checking war preference for player " + tag + " (Durchgang "
+							+ (durchgang + 1) + "): " + e);
+					nochOffen.add(tag);
+				}
+			}
+			offen = nochOffen;
+		}
+		FillerPruefung p = new FillerPruefung();
+		java.util.Set<String> unpruefbar = new java.util.HashSet<>(offen);
+		for (String tag : tags) {
+			if (unpruefbar.contains(tag)) {
+				p.unpruefbar.add(tag);
+			} else if (Boolean.TRUE.equals(ergebnis.get(tag)) && !uebergehen.contains(tag)) {
+				p.filler.add(tag);
 			}
 		}
+		return p;
+	}
 
-		// Save fillers to database for this war
-		if (!fillerTags.isEmpty()) {
-			java.sql.Timestamp endTimeTs = java.sql.Timestamp.from(endTime.toInstant());
-			for (String tag : fillerTags) {
-				// Store with war end time as identifier
-				DBUtil.executeUpdate(
-						"INSERT INTO cw_fillers (clan_tag, player_tag, war_end_time) VALUES (?, ?, ?) ON CONFLICT (clan_tag, player_tag, war_end_time) DO NOTHING",
-						clan.getTag(), tag, endTimeTs);
+	static String fillerMeldung(String clanInfo, FillerPruefung p, java.util.Map<String, String> namen) {
+		StringBuilder message = new StringBuilder("## Filler in ").append(clanInfo).append("\n\n");
+		if (p.filler.isEmpty()) {
+			message.append("Keine Filler gefunden.\n");
+		}
+		for (String tag : p.filler) {
+			message.append("- ").append(spielerText(tag, namen)).append("\n");
+		}
+		if (!p.unpruefbar.isEmpty()) {
+			message.append("\n⚠️ Nicht prüfbar (Profil nicht abrufbar), zählen vorsichtshalber als Filler - bitte von Hand prüfen:\n");
+			for (String tag : p.unpruefbar) {
+				message.append("- ").append(spielerText(tag, namen)).append("\n");
 			}
 		}
+		return message.toString().stripTrailing();
+	}
 
-		if (hasOptedOut) {
-			sendMessageToChannel(message.toString());
-		} else {
-			sendMessageToChannel("## Filler in " + clan.getInfoString() + "\n\nKeine Filler gefunden.");
-		}
+	private static String spielerText(String tag, java.util.Map<String, String> namen) {
+		String name = namen.get(tag);
+		return name == null || name.isEmpty() ? tag : name + " (" + tag + ")";
 	}
 
 	/**
@@ -3676,8 +3814,7 @@ public class ListeningEvent {
 		}
 
 		java.sql.Timestamp now = java.sql.Timestamp.from(java.time.Instant.now());
-		java.sql.Timestamp expires = java.sql.Timestamp
-				.valueOf(now.toLocalDateTime().plusDays(daysExpire));
+		java.sql.Timestamp expires = lostmanager.util.KickpunktAblauf.ablaufAb(now.toInstant(), daysExpire);
 
 		Tuple<Long, Integer> result = DBUtil.executeUpdate(
 				"INSERT INTO kickpoints (player_tag, date, amount, description, created_by_discord_id, created_at, expires_at, clan_tag, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",

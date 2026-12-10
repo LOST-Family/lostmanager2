@@ -502,7 +502,7 @@ public class ManagementApiHandler implements HttpHandler {
 		}
 
 		if (date == null) {
-			date = LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy"));
+			date = LocalDate.now(ZoneId.of("Europe/Berlin")).format(DateTimeFormatter.ofPattern("dd.MM.yyyy"));
 		}
 
 		Player p = new Player(playerTag);

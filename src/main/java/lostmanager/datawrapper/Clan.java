@@ -63,6 +63,9 @@ public class Clan {
 	// CWL
 	private Boolean cwlactive;
 	private Long CWLDayEndTimeMillis;
+	/** Ende des zuletzt beendeten CWL-Kampftags, nebenbei in getCWLDayEndTimeMillis gefunden. */
+	private Long cwlLetztesTagesende;
+	private boolean cwlTageGelesen;
 	private Long CWLEndTimeMillis;
 	private ArrayList<Player> cwlmemberlist;
 
@@ -118,6 +121,8 @@ public class Clan {
 		// CWL
 		cwlactive = null;
 		CWLDayEndTimeMillis = null;
+		cwlLetztesTagesende = null;
+		cwlTageGelesen = false;
 		CWLEndTimeMillis = null;
 		cwlmemberlist = null;
 
@@ -398,30 +403,28 @@ public class Clan {
 	// hardcoded since no api data
 	public Long getCGEndTimeMillis() {
 		if (CGEndTimeMillis == null) {
-			LocalDateTime now = LocalDateTime.now();
-			int year = now.getYear();
-			int month = now.getMonthValue();
-			int day = now.getDayOfMonth();
-			int hour = now.getHour();
-
-			// Wenn heute nach dem 28. ist oder genau am 28. nach 13 Uhr (1pm)
-			// Use 13:00 for listening events to ensure API data has propagated (1 hour
-			// after actual end)
-			if (day > 28 || (day == 28 && hour >= 13)) {
-				month++;
-				if (month > 12) {
-					month = 1;
-					year++;
-				}
-			}
-
-			// Schedule for 13:00 (1pm) - 1 hour after actual clan games end
-			LocalDateTime next28thAt1pm = LocalDateTime.of(year, month, 28, 13, 0);
-
-			ZonedDateTime zdt = next28thAt1pm.atZone(ZoneId.systemDefault());
-			return zdt.toInstant().toEpochMilli();
+			return cgEndeNaechstes(ZonedDateTime.now(ZoneId.systemDefault()));
 		}
 		return CGEndTimeMillis;
+	}
+
+	/**
+	 * Feuerzeitpunkt der Clanspiele: der 28. um 13:00 (eine Stunde nach dem echten
+	 * Ende, damit die API-Daten da sind) in der Zeitzone von {@code jetzt}. Ab dem
+	 * 28. 13:00 gilt der des Folgemonats.
+	 */
+	static long cgEndeNaechstes(ZonedDateTime jetzt) {
+		ZonedDateTime diesen = jetzt.withDayOfMonth(28).withHour(13).withMinute(0).withSecond(0).withNano(0);
+		return (jetzt.isBefore(diesen) ? diesen : diesen.plusMonths(1)).toInstant().toEpochMilli();
+	}
+
+	/**
+	 * Der letzte schon erreichte Clanspiel-Zeitpunkt (28. 13:00) - der Anlass, den
+	 * {@link #getCGEndTimeMillis()} gerade hinter sich gelassen hat.
+	 */
+	public static long cgEndeVoriges(ZonedDateTime jetzt) {
+		ZonedDateTime diesen = jetzt.withDayOfMonth(28).withHour(13).withMinute(0).withSecond(0).withNano(0);
+		return (jetzt.isBefore(diesen) ? diesen.minusMonths(1) : diesen).toInstant().toEpochMilli();
 	}
 
 	// CWL
@@ -438,6 +441,8 @@ public class Clan {
 
 	public Long getCWLDayEndTimeMillis() {
 		if (CWLDayEndTimeMillis == null) {
+			cwlTageGelesen = true;
+			cwlLetztesTagesende = null;
 			if (isCWLActive()) {
 				// Check if clan_tag is null before proceeding
 				if (clan_tag == null) {
@@ -490,6 +495,16 @@ public class Clan {
 							if (isOurWar) {
 								String state = warData.getString("state");
 
+								// Beendete Tage davor merken: das letzte Ende ist der Anlass, den ein
+								// CWL-Tag-Event zuletzt hatte (Nachholen nach Ausfall, siehe
+								// ListeningEvent.getVorigeFeuerzeit).
+								if (state.equals("warEnded")) {
+									Long ende = cwlEndeLesen(warData);
+									if (ende != null && (cwlLetztesTagesende == null || ende > cwlLetztesTagesende)) {
+										cwlLetztesTagesende = ende;
+									}
+								}
+
 								// If we find an active war (inWar or preparation), get its endTime
 								if (state.equals("inWar") || state.equals("preparation")) {
 									if (warData.has("endTime") && !warData.isNull("endTime")) {
@@ -514,6 +529,31 @@ public class Clan {
 			}
 		}
 		return CWLDayEndTimeMillis;
+	}
+
+	private static Long cwlEndeLesen(JSONObject warData) {
+		if (!warData.has("endTime") || warData.isNull("endTime")) {
+			return null;
+		}
+		try {
+			return Instant.from(DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss.SSS'Z'").withZone(ZoneOffset.UTC)
+					.parse(warData.getString("endTime"))).toEpochMilli();
+		} catch (final RuntimeException e) {
+			return null;
+		}
+	}
+
+	/**
+	 * Ende des zuletzt beendeten CWL-Kampftags dieses Clans in der laufenden CWL,
+	 * null wenn es keinen gibt (erster Tag, keine CWL) oder nichts lesbar war.
+	 * Kostet keine eigenen Abfragen: dieselbe Runde wie
+	 * {@link #getCWLDayEndTimeMillis()}, die die Tage bis zum laufenden ohnehin liest.
+	 */
+	public Long getCWLLetztesTagesendeMillis() {
+		if (!cwlTageGelesen) {
+			getCWLDayEndTimeMillis();
+		}
+		return cwlLetztesTagesende;
 	}
 
 	/**

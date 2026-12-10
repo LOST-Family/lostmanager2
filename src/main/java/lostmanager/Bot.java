@@ -1137,6 +1137,50 @@ public class Bot extends ListenerAdapter {
 	}
 
 	/**
+	 * Holt den letzten, schon vergangenen Anlass eines Events nach oder vermerkt
+	 * ihn als ausgelassen, falls er nie bearbeitet wurde (Backlog 16.11.2026,
+	 * Frage 2). Dedupliziert wird wie überall über {@code last_fire_target} und den
+	 * Anspruch in {@link #runAndRecord}.
+	 *
+	 * @return true, wenn das Event in diesem Durchlauf damit erledigt ist
+	 */
+	static boolean verpasstenAnlassBehandeln(ListeningEvent le, long jetzt, java.util.Set<Long> scheduledEvents,
+			java.util.Map<Long, Long> scheduledEventTimestamps) {
+		final Long vorige = le.getVorigeFeuerzeit(jetzt);
+		// Erst ohne Datenbank aussieben: fast immer gibt es nichts Junges zu prüfen.
+		if (vorige == null || vorige > jetzt || jetzt - vorige > SAME_OCCASION_TOLERANCE) {
+			return false;
+		}
+		final long toleranz = latenessToleranceFor(le);
+		final long id = le.getId();
+		switch (lostmanager.util.VerpassteFeuerzeit.pruefe(vorige, le.getLastFireTarget(), jetzt, toleranz,
+				SAME_OCCASION_TOLERANCE)) {
+			case NACHHOLEN -> {
+				System.out.println("Nachgeholt: Event " + id + " (" + le.getListeningType() + ", clan "
+						+ le.getClanTag() + ") hatte seinen Anlass vor " + ((jetzt - vorige) / 60000)
+						+ " min verpasst, feuert jetzt");
+				scheduledEvents.add(id);
+				scheduledEventTimestamps.put(id, vorige);
+				lostmanager.util.EventEinplanung.Eintrag eintrag = lostmanager.util.EventEinplanung.BOT.einplanen(id,
+						vorige);
+				eintrag.setFuture(schedulertasks
+						.submit(lostmanager.util.EventEinplanung.BOT.aufgabe(eintrag, () -> runAndRecord(le, vorige))));
+				return true;
+			}
+			case AUSLASSEN -> {
+				System.err.println("Skipping event " + id + " (" + le.getListeningType() + ", clan " + le.getClanTag()
+						+ "): fire time missed by " + ((jetzt - vorige) / 1000 / 60) + " minutes, tolerance is "
+						+ (toleranz / 1000 / 60) + " minutes (vergangener Anlass, Poller lief nicht)");
+				le.markFired(vorige, ListeningEvent.RESULT_LATE_SKIPPED);
+				return false;
+			}
+			default -> {
+				return false;
+			}
+		}
+	}
+
+	/**
 	 * Validate if an event should still fire by checking current state
 	 * 
 	 * @param le         The listening event
@@ -1319,6 +1363,16 @@ public class Bot extends ListenerAdapter {
 						// For regular time-based events, check timestamp
 						Long timestamp = le.getTimestamp();
 
+						// Steht der aktuelle Anlass nicht unmittelbar an, könnte der vorige
+						// verpasst sein (CWL-Tag, Saisonende, Clanspiele, Raid springen sofort
+						// zum nächsten) - siehe VerpassteFeuerzeit.
+						long pruefzeit = System.currentTimeMillis();
+						if ((timestamp == null || timestamp == Long.MAX_VALUE
+								|| timestamp - pruefzeit > schedulingThreshold)
+								&& verpasstenAnlassBehandeln(le, pruefzeit, scheduledEvents, scheduledEventTimestamps)) {
+							continue;
+						}
+
 						// Skip if timestamp is null or invalid
 						if (timestamp == null || timestamp == Long.MAX_VALUE) {
 							continue;
@@ -1437,38 +1491,27 @@ public class Bot extends ListenerAdapter {
 									_ -> java.util.concurrent.ConcurrentHashMap.newKeySet());
 
 							// Fire all events that haven't been fired yet for this war
+							final Long kriegsEnde = lostmanager.util.KriegsstartErkennung
+									.zeitLesen(cwJson.optString("endTime", null));
 							for (final Long eventId : eventIds) {
 								// add() statt contains()+add(): zwei überlappende Poller dürfen
 								// denselben Auslöser nicht beide feuern.
 								if (clanFiredEvents.add(eventId)) {
 									System.out.println("Firing start event " + eventId + " for clan " + clanTag);
-
-									// Create a final reference for use in lambda
-									final Long finalEventId = eventId;
-									// Start-Auslöser laufen sofort und bewusst nicht über die
-									// Einplanung: verworfen wäre der Kriegsbeginn für diesen Krieg
-									// verpasst, er wird nach einem Neuaufbau nicht erneut erkannt.
-									startAusloeserAusfuehren(() -> {
-										// Wiederholt an Ort und Stelle: der nächste Poll erkennt diesen
-										// Kriegsstart nicht noch einmal (siehe StartAusloeser).
-										final int versuche = lostmanager.util.StartAusloeser.mitWiederholung(
-												"start trigger " + finalEventId,
-												() -> new ListeningEvent(finalEventId).fireEvent(),
-												lostmanager.util.StartAusloeser.WARTEZEITEN_MS, Thread::sleep);
-										if (versuche > 0) {
-											System.out.println("Successfully fired start event " + finalEventId
-													+ " for clan " + clanTag
-													+ (versuche > 1 ? " (Versuch " + versuche + ")" : ""));
-										}
-									});
+									startAusloeserFeuern(eventId, clanTag, kriegsEnde);
 								} else {
 									System.out.println("Start event " + eventId
 											+ " already fired for current war in clan " + clanTag + ", skipping");
 								}
 							}
+						} else if (lostmanager.util.KriegsstartErkennung.laeuft(currentState)) {
+							// Krieg läuft, Start nicht (mehr) als Übergang sichtbar: nachholen, was für
+							// diesen Krieg nachweislich noch nicht lief (Backlog 16.11.2026, Frage 3).
+							startAusloeserNachholen(clanTag, eventIds, cwJson, currentState);
 						} else if (currentState.equals("notInWar") || currentState.equals("warEnded")) {
 							// War ended, clear fired events for this clan to allow re-firing on next war
 							firedStartEvents.remove(clanTag);
+							START_OHNE_KRIEGSENDE.removeAll(eventIds); // gehören zum beendeten Krieg
 							String previousState = getCWLastState(clanTag);
 							if (!previousState.equals("notInWar") && !previousState.equals("warEnded")) {
 								setCWLastState(clanTag, currentState);
@@ -1550,6 +1593,136 @@ public class Bot extends ListenerAdapter {
 	private static final java.util.Map<String, String> cwLastStates = new java.util.concurrent.ConcurrentHashMap<>();
 
 	private static final java.util.Map<String, java.util.Set<Long>> FIRED_START_EVENTS = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/**
+	 * Feuert einen CW-Start-Auslöser für den Krieg, der um {@code kriegsEnde} endet -
+	 * genau einmal je Krieg, festgehalten in {@code last_fire_target}. Vorher lag das
+	 * nur im Speicher ({@link #FIRED_START_EVENTS}); nach einem Neustart wusste
+	 * niemand, ob der Filler für den laufenden Krieg schon erfasst war.
+	 *
+	 * @param kriegsEnde Ende des Kriegs laut API, null wenn nicht lesbar (dann ohne
+	 *                   Vermerk, wie bisher)
+	 */
+	static void startAusloeserFeuern(final Long eventId, final String clanTag, final Long kriegsEnde) {
+		// Start-Auslöser laufen sofort und bewusst nicht über die Einplanung: verworfen
+		// wäre der Kriegsbeginn für diesen Krieg verpasst.
+		if (kriegsEnde != null) {
+			START_GEFEUERT_FUER.put(eventId, kriegsEnde);
+		} else {
+			START_OHNE_KRIEGSENDE.add(eventId);
+		}
+		startAusloeserAusfuehren(() -> {
+			final ListeningEvent le = new ListeningEvent(eventId);
+			boolean vermerkt = false;
+			if (kriegsEnde != null) {
+				try {
+					if (!le.claimFiring(kriegsEnde, SAME_OCCASION_TOLERANCE)) {
+						System.out.println("Start event " + eventId + " für clan " + clanTag
+								+ " ist für diesen Krieg schon gelaufen, dieser Lauf tut nichts.");
+						return;
+					}
+					vermerkt = true;
+				} catch (final Exception e) {
+					// Datenbank weg: lieber feuern als den Krieg verlieren (wie vor dem Vermerk).
+					System.err.println("Start event " + eventId + ": Vermerk nicht speicherbar, feuere trotzdem: "
+							+ e.getMessage());
+				}
+			}
+			final boolean ohneAnspruch = kriegsEnde != null && !vermerkt;
+			// Wiederholt an Ort und Stelle: der nächste Poll erkennt diesen Kriegsstart
+			// nicht noch einmal (siehe StartAusloeser).
+			final int versuche = lostmanager.util.StartAusloeser.mitWiederholung("start trigger " + eventId,
+					le::fireEvent, lostmanager.util.StartAusloeser.WARTEZEITEN_MS, Thread::sleep);
+			if (versuche > 0) {
+				System.out.println("Successfully fired start event " + eventId + " for clan " + clanTag
+						+ (versuche > 1 ? " (Versuch " + versuche + ")" : ""));
+			}
+			if (vermerkt) {
+				le.markFireResult(versuche > 0 ? ListeningEvent.RESULT_FIRED : ListeningEvent.RESULT_ERROR);
+			} else if (ohneAnspruch) {
+				// Zweitprüfung 10.12.2026: ohne Vermerk hielte ein Neustart im selben Krieg den
+				// Auslöser für „nicht gelaufen“ und holte ihn nach (Spender lost neu aus).
+				// Die Datenbank ist inzwischen vielleicht zurück: jetzt nachtragen.
+				le.markFired(kriegsEnde, versuche > 0 ? ListeningEvent.RESULT_FIRED : ListeningEvent.RESULT_ERROR);
+			}
+		});
+	}
+
+	/**
+	 * Backlog 16.11.2026, Frage 3: Begann die Vorbereitung, während der Bot neu
+	 * startete, trägt {@link #initializeCWLastStates} schon „preparation“ ein, und
+	 * der Übergang wird nie gesehen. Filler fehlten dann in cw_fillers und bekämen am
+	 * Kriegsende den Kickpunkt; der CW-Spender lief nicht.
+	 *
+	 * Nachgeholt wird nur, was einen Vermerk hat und für diesen Krieg nachweislich
+	 * nicht lief ({@link #startNachholen}). Der Anspruch in
+	 * {@link #startAusloeserFeuern} verhindert ein zweites Feuern auch zwischen zwei
+	 * überlappenden Pollern.
+	 */
+	private static void startAusloeserNachholen(String clanTag, java.util.List<Long> eventIds,
+			org.json.JSONObject cwJson, String zustand) {
+		final Long kriegsEnde = lostmanager.util.KriegsstartErkennung.zeitLesen(cwJson.optString("endTime", null));
+		if (kriegsEnde == null) {
+			return;
+		}
+		for (final Long eventId : eventIds) {
+			if (START_OHNE_KRIEGSENDE.remove(eventId)) {
+				// Beim Start war das Kriegsende nicht lesbar, gefeuert wurde trotzdem: der Lauf
+				// gehört zu diesem Krieg. Vermerk nachtragen statt ein zweites Mal feuern
+				// (Zweitprüfung 10.12.2026).
+				START_GEFEUERT_FUER.put(eventId, kriegsEnde);
+				try {
+					new ListeningEvent(eventId).markFired(kriegsEnde, ListeningEvent.RESULT_FIRED);
+				} catch (final Exception e) {
+					System.err.println("Start event " + eventId + ": Vermerk nicht nachtragbar: " + e.getMessage());
+				}
+				continue;
+			}
+			Long hierGefeuert = START_GEFEUERT_FUER.get(eventId);
+			if (hierGefeuert != null && Math.abs(hierGefeuert - kriegsEnde) < SAME_OCCASION_TOLERANCE) {
+				// In diesem Prozess für diesen Krieg schon gefeuert - auch wenn der Vermerk in
+				// der Datenbank scheiterte. Spart nebenbei die Abfrage in jedem Poll.
+				continue;
+			}
+			try {
+				ListeningEvent le = new ListeningEvent(eventId);
+				if (!startNachholen(le.getActionType(), zustand, le.getLastFireTarget(), kriegsEnde)) {
+					continue;
+				}
+				System.out.println("Start-Auslöser " + eventId + " für clan " + clanTag + " nachgeholt: Krieg läuft ("
+						+ zustand + "), für ihn noch nicht gelaufen (Beginn nicht gesehen, etwa beim Neustart)");
+				startAusloeserFeuern(eventId, clanTag, kriegsEnde);
+			} catch (final Exception e) {
+				System.err.println("Start-Auslöser " + eventId + " für clan " + clanTag + " nicht nachholbar: " + e);
+			}
+		}
+	}
+
+	/**
+	 * Ob ein Start-Auslöser für den laufenden Krieg nachgeholt wird.
+	 *
+	 * @param letztesZiel {@code last_fire_target}: Ende des Kriegs, für den er zuletzt
+	 *                    lief. null = noch nie mit Vermerk gelaufen (neu angelegt oder
+	 *                    vor dieser Änderung) - dann nicht, sonst feuerte nach dem
+	 *                    Ausliefern jeder Spender für den laufenden Krieg ein zweites Mal
+	 *                    und loste neu aus.
+	 */
+	static boolean startNachholen(ListeningEvent.ACTIONTYPE art, String zustand, Long letztesZiel, long kriegsEnde) {
+		if (letztesZiel == null || Math.abs(letztesZiel - kriegsEnde) < SAME_OCCASION_TOLERANCE) {
+			return false;
+		}
+		if (art == ListeningEvent.ACTIONTYPE.CWDONATOR) {
+			// Spenden helfen nur in der Vorbereitung.
+			return "preparation".equals(zustand);
+		}
+		return lostmanager.util.KriegsstartErkennung.laeuft(zustand);
+	}
+
+	/** Für welches Kriegsende (ms) ein Start-Auslöser in diesem Prozess zuletzt feuerte. */
+	private static final java.util.Map<Long, Long> START_GEFEUERT_FUER = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/** Start-Auslöser, die feuerten, als das Kriegsende nicht lesbar war - Vermerk folgt beim nächsten Poll. */
+	private static final java.util.Set<Long> START_OHNE_KRIEGSENDE = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
 	/**
 	 * Ein Start-Auslöser darf nicht verloren gehen: läuft der Poll noch im alten,
