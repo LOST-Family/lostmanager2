@@ -492,7 +492,7 @@ public class ManagementApiHandler implements HttpHandler {
 		}
 
 		if (date == null) {
-			date = LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy"));
+			date = LocalDate.now(ZoneId.of("Europe/Berlin")).format(DateTimeFormatter.ofPattern("dd.MM.yyyy"));
 		}
 
 		Player p = new Player(playerTag);
@@ -523,7 +523,7 @@ public class ManagementApiHandler implements HttpHandler {
 		ZoneId zone = ZoneId.of("Europe/Berlin");
 		ZonedDateTime zonedDateTime = dateTime.atZone(zone);
 		Timestamp timestampcreated = Timestamp.from(zonedDateTime.toInstant());
-		Timestamp timestampexpires = Timestamp.valueOf(dateTime.plusDays(c.getDaysKickpointsExpireAfter()));
+		Timestamp timestampexpires = lostmanager.util.KickpunktAblauf.ablauf(localdate, c.getDaysKickpointsExpireAfter());
 		Timestamp timestampnow = Timestamp.from(Instant.now());
 
 		Tuple<Long, Integer> result = DBUtil.executeUpdate(

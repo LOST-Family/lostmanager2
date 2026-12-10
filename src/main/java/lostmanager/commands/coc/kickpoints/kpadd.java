@@ -100,7 +100,7 @@ public class kpadd extends ListenerAdapter {
 					.setMinLength(1).build();
 		}
 		TextInput dateti = TextInput.create("date", "Datum", TextInputStyle.SHORT).setPlaceholder("z.B. 31.01.2025")
-				.setValue(LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))).setMinLength(1).build();
+				.setValue(LocalDate.now(ZoneId.of("Europe/Berlin")).format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))).setMinLength(1).build();
 
 		TextInput playertagti = TextInput.create("tag", "Spieler-Tag", TextInputStyle.SHORT)
 				.setPlaceholder("z.B. #Y0RYLP0Q").setValue(playertag).setMinLength(1).build();
@@ -178,7 +178,7 @@ public class kpadd extends ListenerAdapter {
 				ZoneId zone = ZoneId.of("Europe/Berlin");
 				ZonedDateTime zonedDateTime = dateTime.atZone(zone);
 				Timestamp timestampcreated = Timestamp.from(zonedDateTime.toInstant());
-				Timestamp timestampexpires = Timestamp.valueOf(dateTime.plusDays(c.getDaysKickpointsExpireAfter()));
+				Timestamp timestampexpires = lostmanager.util.KickpunktAblauf.ablauf(localdate, c.getDaysKickpointsExpireAfter());
 				Timestamp timestampnow = Timestamp.from(Instant.now());
 				String userid = event.getUser().getId();
 

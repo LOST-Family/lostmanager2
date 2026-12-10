@@ -3808,8 +3808,7 @@ public class ListeningEvent {
 		}
 
 		java.sql.Timestamp now = java.sql.Timestamp.from(java.time.Instant.now());
-		java.sql.Timestamp expires = java.sql.Timestamp
-				.valueOf(now.toLocalDateTime().plusDays(daysExpire));
+		java.sql.Timestamp expires = lostmanager.util.KickpunktAblauf.ablaufAb(now.toInstant(), daysExpire);
 
 		Tuple<Long, Integer> result = DBUtil.executeUpdate(
 				"INSERT INTO kickpoints (player_tag, date, amount, description, created_by_discord_id, created_at, expires_at, clan_tag, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",

@@ -251,4 +251,36 @@ class VerwaltungsWegHttpTest {
 		assertEquals(1L, DBUtil.getValueFromSQL("SELECT count(*) FROM kickpoint_reasons WHERE clan_tag = ?",
 				Long.class, CLAN));
 	}
+
+	/**
+	 * 10.12.2026 (lmablauf): ein über die Website angelegter Kickpunkt läuft um
+	 * Berliner Mitternacht ab, auch über die Zeitumstellung und wenn die JVM in
+	 * UTC läuft (wie auf dem Server). Vorher 01:00 bzw. 02:00 Berliner Zeit.
+	 */
+	@Test
+	void kickpunktAblaufBerlinerMitternacht() throws Exception {
+		tabelle("kickpoints", "CREATE TABLE kickpoints (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, player_tag varchar(19) NOT NULL, "
+				+ "clan_tag varchar(19) NOT NULL, date timestamptz NOT NULL, amount bigint NOT NULL, "
+				+ "description varchar(100), created_by_discord_id varchar(19) NOT NULL, "
+				+ "updated_by_discord_id varchar(19), created_at timestamptz, updated_at timestamptz, "
+				+ "expires_at timestamptz)");
+		tabelle("member_signoffs", "CREATE TABLE member_signoffs (id bigserial PRIMARY KEY, player_tag text UNIQUE "
+				+ "NOT NULL, start_date timestamp, end_date timestamp, reason text, created_by_discord_id text, "
+				+ "created_at timestamp DEFAULT NOW(), receive_pings boolean DEFAULT false)");
+		java.util.TimeZone vorher = java.util.TimeZone.getDefault();
+		try {
+			java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
+			// 15.10. (Sommerzeit) + 45 Tage = 29.11. (Winterzeit) 00:00 Berlin = 28.11. 23:00 UTC
+			HttpResponse<String> a = post("kickpoints/add", new JSONObject().put("discordUserId", ADMIN)
+					.put("playerTag", SPIELER).put("reason", GRUND).put("amount", 1).put("date", "15.10.2026"));
+			assertEquals(200, a.statusCode(), a.body());
+			assertEquals(java.time.Instant.parse("2026-11-28T23:00:00Z"),
+					DBUtil.getDateFromSQL("SELECT expires_at FROM kickpoints WHERE player_tag = ?", SPIELER).toInstant());
+			assertEquals(java.time.Instant.parse("2026-10-14T22:00:00Z"),
+					DBUtil.getDateFromSQL("SELECT date FROM kickpoints WHERE player_tag = ?", SPIELER).toInstant());
+		} finally {
+			java.util.TimeZone.setDefault(vorher);
+			DBUtil.executeUpdate("DELETE FROM kickpoints WHERE player_tag = ?", SPIELER);
+		}
+	}
 }
