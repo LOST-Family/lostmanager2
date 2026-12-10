@@ -31,6 +31,7 @@ public final class VerpassteFeuerzeit {
 	/**
 	 * @param vorige          Feuerzeit des letzten vergangenen Anlasses, null wenn keiner
 	 * @param letztesZiel     {@code last_fire_target} des Events, null wenn es nie lief
+	 *                        (dann nie nachholen)
 	 * @param jetzt           aktuelle Zeit (ms)
 	 * @param toleranz        wie spät das Event noch nachgeholt werden darf
 	 *                        ({@code Bot.latenessToleranceFor})
@@ -43,7 +44,15 @@ public final class VerpassteFeuerzeit {
 		if (vorige == null || vorige > jetzt) {
 			return Aktion.NICHTS;
 		}
-		if (letztesZiel != null && Math.abs(letztesZiel - vorige) < gleicherAnlass) {
+		if (letztesZiel == null) {
+			// Nie gelaufen = neu angelegt (oder „verschoben“: gelöscht und neu angelegt).
+			// Ein solches Event darf keinen Anlass auswerten, der vor ihm lag - sonst
+			// vergäbe ein um 00:10 angelegtes Saisonende-Event sofort Kickpunkte für den
+			// Vormonat, ein neu angelegtes CWL-Event ein zweites Mal für denselben Tag
+			// (Zweitprüfung 10.12.2026). Es beginnt mit dem nächsten Anlass, wie bisher.
+			return Aktion.NICHTS;
+		}
+		if (Math.abs(letztesZiel - vorige) < gleicherAnlass) {
 			return Aktion.NICHTS; // gelaufen, beansprucht oder schon als ausgelassen vermerkt
 		}
 		long spaet = jetzt - vorige;

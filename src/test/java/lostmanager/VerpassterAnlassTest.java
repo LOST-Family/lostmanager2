@@ -125,4 +125,15 @@ class VerpassterAnlassTest {
 		assertTrue(m.angenommen.isEmpty());
 		assertEquals(ListeningEvent.RESULT_FIRED, le.getLastFireResult());
 	}
+
+	@Test
+	void neuAngelegtesEventWertetDenVormonatNichtAus() {
+		assumeTrue(F2PCwlNachtragTest.verbinden(), "keine Wegwerf-Datenbank (LEGEND_TEST_DB_URL)");
+		ListeningEvent le = saisonende(null); // um 00:10 angelegt, nie gelaufen
+		Mitschreiber m = new Mitschreiber();
+		assertFalse(mitAttrappe(m, () -> Bot.verpasstenAnlassBehandeln(le, MITTERNACHT + 10 * 60_000L,
+				new java.util.HashSet<>(), new java.util.HashMap<>())));
+		assertTrue(m.angenommen.isEmpty(), "keine Kickpunkte für den Dezember von einem Event, das es da nicht gab");
+		assertNull(le.getLastFireTarget());
+	}
 }

@@ -20,7 +20,7 @@ class VerpassteFeuerzeitTest {
 
 	@Test
 	void innerhalbDerToleranzWirdNachgeholt() {
-		assertEquals(NACHHOLEN, VerpassteFeuerzeit.pruefe(T, null, T + 10 * MIN, TOL, GLEICH));
+		assertEquals(NACHHOLEN, VerpassteFeuerzeit.pruefe(T, T - 24 * STD, T + 10 * MIN, TOL, GLEICH));
 		assertEquals(NACHHOLEN, VerpassteFeuerzeit.pruefe(T, T - 24 * STD, T + TOL, TOL, GLEICH),
 				"letzter Lauf war der Vortag: dieser Anlass ist offen, genau an der Grenze noch nachholen");
 	}
@@ -43,8 +43,8 @@ class VerpassteFeuerzeitTest {
 	@Test
 	void altesUndKuenftigesWirdNichtAngefasst() {
 		assertEquals(NICHTS, VerpassteFeuerzeit.pruefe(null, null, T, TOL, GLEICH));
-		assertEquals(NICHTS, VerpassteFeuerzeit.pruefe(T + MIN, null, T, TOL, GLEICH), "liegt noch vorn");
-		assertEquals(NICHTS, VerpassteFeuerzeit.pruefe(T, null, T + GLEICH + 1, TOL, GLEICH),
+		assertEquals(NICHTS, VerpassteFeuerzeit.pruefe(T + MIN, T - 24 * STD, T, TOL, GLEICH), "liegt noch vorn");
+		assertEquals(NICHTS, VerpassteFeuerzeit.pruefe(T, T - 24 * STD, T + GLEICH + 1, TOL, GLEICH),
 				"älter als sechs Stunden: nicht nachträglich vermerken");
 	}
 
@@ -55,5 +55,16 @@ class VerpassteFeuerzeitTest {
 		long vorige = ende - 12 * STD;
 		assertNotEquals(NACHHOLEN, VerpassteFeuerzeit.pruefe(vorige, ende - 7 * 24 * STD - 12 * STD,
 				ende + 5 * MIN, TOL, GLEICH));
+	}
+
+	/**
+	 * Zweitprüfung 10.12.2026: ein neu angelegtes (oder gelöscht und neu angelegtes)
+	 * Event wertet nie einen Anlass aus, der vor ihm lag - sonst Kickpunkte für den
+	 * Vormonat bzw. zweimal für denselben CWL-Tag.
+	 */
+	@Test
+	void neuesEventHoltNieNach() {
+		assertEquals(NICHTS, VerpassteFeuerzeit.pruefe(T, null, T + 10 * MIN, TOL, GLEICH));
+		assertEquals(NICHTS, VerpassteFeuerzeit.pruefe(T, null, T + 2 * STD, TOL, GLEICH), "auch kein Vermerk");
 	}
 }
