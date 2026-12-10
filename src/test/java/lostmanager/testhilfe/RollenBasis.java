@@ -159,6 +159,14 @@ public abstract class RollenBasis {
 	/** guild_id des Bots (Umgebungsvariable DISCORD_GUILD_ID) in den Tests. */
 	public static final String GUILD_BOT = "9100000000000000001";
 
+	/** Verbindung zur Wegwerf-DB schließen, damit später laufende Tests (andere URL) nicht daran hängenbleiben. */
+	@org.junit.jupiter.api.AfterAll
+	static void verbindungSchliessen() throws java.sql.SQLException {
+		if (System.getenv("LEGEND_TEST_DB_URL") != null) {
+			lostmanager.dbutil.Connection.getConnection().close();
+		}
+	}
+
 	@AfterEach
 	public void rollenAbbau() {
 		if (System.getenv("LEGEND_TEST_DB_URL") != null && F2PCwlNachtragTest.verbinden()) {
