@@ -16,14 +16,17 @@ import net.dv8tion.jda.api.JDA;
 /** /kpinfo, /kpclan, /kpmember, /clanconfig: Anzeigen und Einstellungen. */
 class KpAnzeigeTest extends KpBasis {
 
+	private JDA vorherigeJda;
+
 	@BeforeEach
 	void jda() {
+		vorherigeJda = Bot.getJda();
 		Bot.setJda(mock(JDA.class));
 	}
 
 	@AfterEach
 	void jdaWeg() {
-		Bot.setJda(null);
+		Bot.setJda(vorherigeJda);
 		DBUtil.executeUpdate("DROP TRIGGER IF EXISTS kpt_cs ON clan_settings");
 	}
 
