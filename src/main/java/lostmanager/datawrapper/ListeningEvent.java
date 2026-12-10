@@ -59,6 +59,13 @@ public class ListeningEvent {
 	 * for CWL.
 	 */
 	public static final String SETTING_STARFAILS_FREE_HITS = "starfails_free_hits";
+	/**
+	 * Monatsauswertungen (Season Wins, CW-Anzahl, Clanspiele): ab wie vielen Tagen
+	 * Abmeldung (ohne Pings) im gewerteten Zeitraum jemand ausgenommen ist. Fehlt
+	 * die Einstellung, zählt wie bisher nur, ob er im Augenblick der Auswertung
+	 * abgemeldet ist. Siehe {@link lostmanager.util.AbmeldeRegel}.
+	 */
+	public static final String SETTING_SIGNOFF_MIN_DAYS = "signoff_min_days";
 	/** Minimum number of clan wars a member has to be in the lineup of per season. */
 	public static final String SETTING_CW_MIN_COUNT = "cw_min_count";
 	/**
@@ -287,6 +294,28 @@ public class ListeningEvent {
 			return defaultValue;
 		}
 		return raw == 1L;
+	}
+
+	/**
+	 * Nimmt eine Abmeldung den Spieler von der Auswertung des Zeitraums [von, bis)
+	 * aus? Ohne {@link #SETTING_SIGNOFF_MIN_DAYS} genau wie bisher (Stichtag).
+	 */
+	boolean abmeldungNimmtAus(String playerTag, long von, long bis) {
+		MemberSignoff signoff = new MemberSignoff(playerTag);
+		boolean jetzt = signoff.isActive() && !signoff.isReceivePings();
+		Long mindestTage = getSetting(SETTING_SIGNOFF_MIN_DAYS, null);
+		if (mindestTage == null || mindestTage <= 0) {
+			return jetzt;
+		}
+		// Bei einer Erinnerung vor dem Ende zählt nur, was schon vergangen ist.
+		long ende = Math.min(bis, System.currentTimeMillis());
+		java.util.List<lostmanager.util.AbmeldeRegel.Zeitraum> zeitraeume = MemberSignoff.zeitraeume(playerTag,
+				new java.sql.Timestamp(von), new java.sql.Timestamp(ende));
+		if (zeitraeume == null) {
+			return jetzt; // Verlauf nicht lesbar: lieber wie bisher als gar nicht
+		}
+		return lostmanager.util.AbmeldeRegel.ausgenommen(mindestTage, jetzt,
+				lostmanager.util.AbmeldeRegel.abgedeckt(zeitraeume, von, ende));
 	}
 
 	public Long getTimestamp() {
@@ -732,8 +761,8 @@ public class ListeningEvent {
 			}
 
 			// Skip signed-off members
-			MemberSignoff signoff = new MemberSignoff(p.getTag());
-			if (signoff.isActive() && !signoff.isReceivePings()) {
+			// Abmeldung: Stichtag oder Zeitraum, je nach signoff_min_days (AbmeldeRegel)
+			if (abmeldungNimmtAus(p.getTag(), window.getStartMillis(), window.getEndMillis())) {
 				continue;
 			}
 
@@ -952,8 +981,8 @@ public class ListeningEvent {
 			}
 
 			// Skip signed-off members
-			MemberSignoff signoff = new MemberSignoff(p.getTag());
-			if (signoff.isActive() && !signoff.isReceivePings()) {
+			// Abmeldung: Stichtag oder Zeitraum, je nach signoff_min_days (AbmeldeRegel)
+			if (abmeldungNimmtAus(p.getTag(), lostmanager.util.SeasonUtil.seasonStart(season).getTime(), seasonEndMillis)) {
 				continue;
 			}
 
@@ -1101,8 +1130,8 @@ public class ListeningEvent {
 				continue;
 			}
 
-			MemberSignoff signoff = new MemberSignoff(p.getTag());
-			if (signoff.isActive() && !signoff.isReceivePings()) {
+			// Abmeldung: Stichtag oder Zeitraum, je nach signoff_min_days (AbmeldeRegel)
+			if (abmeldungNimmtAus(p.getTag(), seasonStart.getTime(), seasonEnd.getTime())) {
 				continue;
 			}
 
