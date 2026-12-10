@@ -503,4 +503,83 @@ class KriegsFlussTest {
 		Long tage = DBUtil.getValueFromSQL("SELECT ROUND(EXTRACT(EPOCH FROM (expires_at - date)) / 86400)::bigint FROM kickpoints WHERE player_tag = '#KTA'", Long.class);
 		assertEquals(30L, tage);
 	}
+
+	// ------------------------------------------------------------------ Raid-Teilnahme
+
+	static String raid(JSONObject... mitglieder) {
+		JSONArray ms = new JSONArray();
+		for (JSONObject m : mitglieder) {
+			ms.put(m);
+		}
+		return new JSONObject().put("items", new JSONArray().put(new JSONObject().put("state", "ended")
+				.put("startTime", "20261113T070000.000Z").put("endTime", "20261116T070000.000Z").put("members", ms))).toString();
+	}
+
+	static JSONObject raider(String tag, int angriffe) {
+		return new JSONObject().put("tag", tag).put("name", "Name" + tag.substring(1)).put("attacks", angriffe)
+				.put("attackLimit", 5).put("bonusAttackLimit", 1);
+	}
+
+	@SuppressWarnings("unchecked")
+	static Object[] raidBauen() throws Exception {
+		Method m = ListeningEvent.class.getDeclaredMethod("baueRaidTeilnahme", Clan.class, boolean.class);
+		m.setAccessible(true);
+		Object ergebnis;
+		try {
+			ergebnis = m.invoke(kickEvent(-9150), new Clan(CLAN), false);
+		} catch (java.lang.reflect.InvocationTargetException e) {
+			if (e.getCause() instanceof Exception ex) {
+				throw ex;
+			}
+			throw e;
+		}
+		Class<?> c = ergebnis.getClass();
+		java.lang.reflect.Field fm = c.getDeclaredField("message");
+		java.lang.reflect.Field fk = c.getDeclaredField("kickpunkte");
+		fm.setAccessible(true);
+		fk.setAccessible(true);
+		List<String> tags = new ArrayList<>();
+		for (Object k : (List<Object>) fk.get(ergebnis)) {
+			tags.add(((ListeningEvent.RaidKickpunkt) k).player().getTag());
+		}
+		java.util.Collections.sort(tags);
+		return new Object[] { fm.get(ergebnis), tags };
+	}
+
+	@Test
+	void raidKickpunkteNurFuerPflichtigeOhneAbgemeldeteVizeUndAndereClans() throws Exception {
+		spieler("#KTA", CLAN, "member");         // 6/6: nichts
+		spieler("#KTB", CLAN, "member");         // nicht dabei: Kickpunkt
+		spieler("#KTC", CLAN, "member");         // 3/6: Kickpunkt
+		spieler("#KTD", CLAN, "member");         // nicht dabei, abgemeldet: nichts
+		spieler("#KTE", CLAN, "hiddencoleader"); // nicht dabei, versteckter Vize: nichts
+		spieler("#KTF", null, null);             // nicht im Clan, nicht dabei: nichts
+		spieler("#KTG", CLAN, "member");         // nicht dabei, abgemeldet MIT Pings: bleibt pflichtig
+		spieler("#KTH", CLAN, "member");         // nicht dabei, aber in anderem LOST-Clan geraidet: kein Kickpunkt
+		abmeldung("#KTD", -24, 24, false);
+		abmeldung("#KTG", -24, 24, true);
+		API.put("/clans/#KTCLAN1/capitalraidseasons", raid(raider("#KTA", 6), raider("#KTC", 3)));
+		API.put("/clans/#KTCLAN2/capitalraidseasons", raid(raider("#KTH", 6)));
+		API.put("/clans/#KTSIDE1/capitalraidseasons", raid());
+		Object[] r = raidBauen();
+		assertEquals(List.of("#KTB", "#KTC", "#KTG"), r[1]);
+		String meldung = (String) r[0];
+		assertTrue(meldung.contains("In einem anderen Lost-Clan angegriffen"));
+		assertTrue(meldung.contains("NameKTH in Anderer Clan: 6/6"));
+		assertTrue(meldung.contains("NameKTC"));
+		assertFalse(meldung.contains("NameKTD") || meldung.contains("NameKTE") || meldung.contains("NameKTF"));
+	}
+
+	@Test
+	void raidOhneDatenOderMitFehlenderAndererClanAntwortWirdWiederholtStattGestraft() throws Exception {
+		spieler("#KTB", CLAN, "member");
+		API.put("/clans/#KTCLAN2/capitalraidseasons", raid());
+		API.put("/clans/#KTSIDE1/capitalraidseasons", raid());
+		// eigener Clan: 404 -> Ersatzantwort -> werfen
+		assertThrows(IllegalStateException.class, () -> raidBauen());
+		// eigener Clan da, ein anderer fehlt
+		API.put("/clans/#KTCLAN1/capitalraidseasons", raid(raider("#KTA", 6)));
+		API.remove("/clans/#KTCLAN2/capitalraidseasons");
+		assertThrows(IllegalStateException.class, () -> raidBauen());
+	}
 }
