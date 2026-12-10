@@ -505,7 +505,10 @@ public class Player {
 				try (ResultSet rs = pstmt.executeQuery()) {
 					if (rs.next()) {
 						String rolestring = rs.getString("clan_role");
-						roledb = rolestring.equals("leader") ? RoleType.LEADER
+						// clan_role darf in der Datenbank NULL sein: dann unbekannt (null) statt NPE,
+						// die sonst jede Liste (/listmembers, /checkroles, /memberstatus) des Clans kippte.
+						roledb = rolestring == null ? null
+								: rolestring.equals("leader") ? RoleType.LEADER
 								: rolestring.equals("coLeader") || rolestring.equals("hiddencoleader")
 										? RoleType.COLEADER
 										: rolestring.equals("admin") ? RoleType.ELDER

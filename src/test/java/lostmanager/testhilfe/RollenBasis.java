@@ -133,6 +133,16 @@ public abstract class RollenBasis {
 			Role r = i.getArgument(1);
 			return aenderung("- " + m.getId() + " " + r.getId(), m, r, false);
 		});
+		// retrieveMemberById(...).submit(): Mitglied oder fehlgeschlagene Zukunft (Nutzer nicht auf dem Server)
+		when(guild.retrieveMemberById(any(String.class))).thenAnswer(i -> {
+			String id = i.getArgument(0, String.class);
+			net.dv8tion.jda.api.requests.restaction.CacheRestAction<Member> a = mock(
+					net.dv8tion.jda.api.requests.restaction.CacheRestAction.class);
+			Member m = mitglieder.get(id);
+			when(a.submit()).thenReturn(m != null ? java.util.concurrent.CompletableFuture.completedFuture(m)
+					: java.util.concurrent.CompletableFuture.failedFuture(new RuntimeException("Unknown Member")));
+			return a;
+		});
 		JDA jda = mock(JDA.class);
 		when(jda.getGuildById(any(String.class))).thenAnswer(i -> GUILD_BOT.equals(i.getArgument(0)) ? guild : null);
 		Bot.setJda(jda);
