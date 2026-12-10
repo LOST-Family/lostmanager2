@@ -178,7 +178,7 @@ public class kpadd extends ListenerAdapter {
 				ZoneId zone = ZoneId.of("Europe/Berlin");
 				ZonedDateTime zonedDateTime = dateTime.atZone(zone);
 				Timestamp timestampcreated = Timestamp.from(zonedDateTime.toInstant());
-				Timestamp timestampexpires = Timestamp.valueOf(dateTime.plusDays(c.getDaysKickpointsExpireAfter()));
+				Timestamp timestampexpires = lostmanager.util.KickpunktAblauf.ablauf(localdate, c.getDaysKickpointsExpireAfter());
 				Timestamp timestampnow = Timestamp.from(Instant.now());
 				String userid = event.getUser().getId();
 
