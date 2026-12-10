@@ -360,6 +360,42 @@ public class ListeningEvent {
 		return timestamptofire;
 	}
 
+	/**
+	 * Feuerzeit des letzten, schon vergangenen Anlasses - nur für Typen, bei denen
+	 * {@link #getTimestamp()} nach dem Anlass sofort zum nächsten springt und ein
+	 * verpasster Anlass deshalb nie als überfällig auftaucht: CWL-Tag (der nächste
+	 * Kampftag), Saisonende (der nächste Monat), Clanspiele (der nächste 28.) und
+	 * Raid (nach dem Ende gar keiner). Beim CW bleibt der beendete Krieg als
+	 * {@code warEnded} stehen, dort greift die normale Toleranz.
+	 *
+	 * Backlog 16.11.2026, Frage 2: lief der Bot im Fenster vor so einem Anlass nicht
+	 * (Neustart, Absturz, API-Ausfall genau zur Feuerzeit), fiel die Auswertung ohne
+	 * jede Spur aus. Der Poller vergleicht das hier mit {@code last_fire_target}.
+	 *
+	 * @return Feuerzeit in ms, null wenn es keinen gibt oder der Typ ihn nicht braucht
+	 */
+	public Long getVorigeFeuerzeit(long jetzt) {
+		Long dauer = getDurationUntilEnd();
+		LISTENINGTYPE type = getListeningType();
+		if (dauer == null || dauer < 0 || type == null) {
+			return null;
+		}
+		Long ende = switch (type) {
+			case SEASONEND -> lostmanager.util.SeasonUtil
+					.seasonStart(java.time.YearMonth.from(Instant.ofEpochMilli(jetzt).atOffset(ZoneOffset.UTC)))
+					.getTime();
+			case CS -> Clan.cgEndeVoriges(Instant.ofEpochMilli(jetzt).atZone(java.time.ZoneId.systemDefault()));
+			case CWLDAY -> (cachedClan != null ? cachedClan : new Clan(getClanTag())).getCWLLetztesTagesendeMillis();
+			case RAID -> {
+				Clan c = cachedClan != null ? cachedClan : new Clan(getClanTag());
+				// Nur nach dem Raid: während er läuft, liefert getTimestamp() den Anlass.
+				yield c.RaidActive() || c.didApiRequestFail() ? null : c.getRaidEndTimeMillis();
+			}
+			default -> null;
+		};
+		return ende == null ? null : ende - dauer;
+	}
+
 	// ---------------------------------------------------------------------------
 	// Firing bookkeeping
 	//

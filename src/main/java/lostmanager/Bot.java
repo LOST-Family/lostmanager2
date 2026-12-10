@@ -1137,6 +1137,50 @@ public class Bot extends ListenerAdapter {
 	}
 
 	/**
+	 * Holt den letzten, schon vergangenen Anlass eines Events nach oder vermerkt
+	 * ihn als ausgelassen, falls er nie bearbeitet wurde (Backlog 16.11.2026,
+	 * Frage 2). Dedupliziert wird wie überall über {@code last_fire_target} und den
+	 * Anspruch in {@link #runAndRecord}.
+	 *
+	 * @return true, wenn das Event in diesem Durchlauf damit erledigt ist
+	 */
+	static boolean verpasstenAnlassBehandeln(ListeningEvent le, long jetzt, java.util.Set<Long> scheduledEvents,
+			java.util.Map<Long, Long> scheduledEventTimestamps) {
+		final Long vorige = le.getVorigeFeuerzeit(jetzt);
+		// Erst ohne Datenbank aussieben: fast immer gibt es nichts Junges zu prüfen.
+		if (vorige == null || vorige > jetzt || jetzt - vorige > SAME_OCCASION_TOLERANCE) {
+			return false;
+		}
+		final long toleranz = latenessToleranceFor(le);
+		final long id = le.getId();
+		switch (lostmanager.util.VerpassteFeuerzeit.pruefe(vorige, le.getLastFireTarget(), jetzt, toleranz,
+				SAME_OCCASION_TOLERANCE)) {
+			case NACHHOLEN -> {
+				System.out.println("Nachgeholt: Event " + id + " (" + le.getListeningType() + ", clan "
+						+ le.getClanTag() + ") hatte seinen Anlass vor " + ((jetzt - vorige) / 60000)
+						+ " min verpasst, feuert jetzt");
+				scheduledEvents.add(id);
+				scheduledEventTimestamps.put(id, vorige);
+				lostmanager.util.EventEinplanung.Eintrag eintrag = lostmanager.util.EventEinplanung.BOT.einplanen(id,
+						vorige);
+				eintrag.setFuture(schedulertasks
+						.submit(lostmanager.util.EventEinplanung.BOT.aufgabe(eintrag, () -> runAndRecord(le, vorige))));
+				return true;
+			}
+			case AUSLASSEN -> {
+				System.err.println("Skipping event " + id + " (" + le.getListeningType() + ", clan " + le.getClanTag()
+						+ "): fire time missed by " + ((jetzt - vorige) / 1000 / 60) + " minutes, tolerance is "
+						+ (toleranz / 1000 / 60) + " minutes (vergangener Anlass, Poller lief nicht)");
+				le.markFired(vorige, ListeningEvent.RESULT_LATE_SKIPPED);
+				return false;
+			}
+			default -> {
+				return false;
+			}
+		}
+	}
+
+	/**
 	 * Validate if an event should still fire by checking current state
 	 * 
 	 * @param le         The listening event
@@ -1318,6 +1362,16 @@ public class Bot extends ListenerAdapter {
 
 						// For regular time-based events, check timestamp
 						Long timestamp = le.getTimestamp();
+
+						// Steht der aktuelle Anlass nicht unmittelbar an, könnte der vorige
+						// verpasst sein (CWL-Tag, Saisonende, Clanspiele, Raid springen sofort
+						// zum nächsten) - siehe VerpassteFeuerzeit.
+						long pruefzeit = System.currentTimeMillis();
+						if ((timestamp == null || timestamp == Long.MAX_VALUE
+								|| timestamp - pruefzeit > schedulingThreshold)
+								&& verpasstenAnlassBehandeln(le, pruefzeit, scheduledEvents, scheduledEventTimestamps)) {
+							continue;
+						}
 
 						// Skip if timestamp is null or invalid
 						if (timestamp == null || timestamp == Long.MAX_VALUE) {
