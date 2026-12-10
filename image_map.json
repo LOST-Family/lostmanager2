@@ -4174,6 +4174,11 @@
         "level-icon": "/home-base/buildings/blacksmith/blacksmith-9.png",
         "upgrade-price2": 17000000,
         "upgrade-price-old2": 18000000
+      },
+      "11": {
+        "level-icon": "/home-base/buildings/blacksmith/blacksmith-11.png",
+        "upgrade-price2": 31000000,
+        "upgrade-price-old2": 31000000
       }
     }
   },
@@ -12296,7 +12301,7 @@
     "index": 23
   },
   "18000064": {
-    "name": "Retired Anchor (Nov. 2020)",
+    "name": "Retired Anchor (Nov. 2020) (1 F2P free)",
     "icon": "/home-base/decorations/64.png",
     "price": "4€",
     "index": 24
@@ -13081,37 +13086,37 @@
     "index": 173
   },
   "18000240": {
-    "name": "Ember Pot (Dec. 2026)",
+    "name": "Ember Pot (Jan. 2026)",
     "icon": "/home-base/decorations/240.png",
     "index": 174
   },
   "18000257": {
-    "name": "Clash on Ice (Dec. 2026)",
+    "name": "Clash on Ice (Jan. 2026)",
     "icon": "/home-base/decorations/257.png",
     "index": 175
   },
   "18000253": {
-    "name": "Golden Pekka (Dec. 2026)",
+    "name": "Golden Pekka (Feb. 2026)",
     "icon": "/home-base/decorations/253.png",
     "index": 176
   },
-  "18000254": {
-    "name": "Larrys Hoard (Dec. 2026)",
-    "icon": "/home-base/decorations/254.png",
+  "18000255": {
+    "name": "Collection Case (Feb. 2026)",
+    "icon": "/home-base/decorations/255.png",
     "index": 177
   },
-  "18000255": {
-    "name": "Collection Case (Dec. 2026)",
-    "icon": "/home-base/decorations/255.png",
+  "18000254": {
+    "name": "Larrys Hoard (Feb. 2026)",
+    "icon": "/home-base/decorations/254.png",
     "index": 178
   },
   "18000241": {
-    "name": "Shield Banner (Dec. 2026)",
+    "name": "Shield Banner (Feb. 2026)",
     "icon": "/home-base/decorations/241.png",
     "index": 179
   },
   "18000249": {
-    "name": "Stuck Sword (Dec. 2026)",
+    "name": "Stuck Sword (Feb. 2026)",
     "icon": "/home-base/decorations/249.png",
     "index": 180
   },
@@ -13786,12 +13791,12 @@
     "index": 76
   },
   "60000098": {
-    "name": "Winter Hunt Scenery (Dec. 2026, XL)",
+    "name": "Winter Hunt Scenery (Dec. 2026, Interactive)",
     "icon": "/home-base/sceneries/98.png",
     "index": 77
   },
   "60000099": {
-    "name": "Larry's Lair Scenery (Dec. 2026, XL)",
+    "name": "Larry's Lair Scenery (Jan. 2026, XL)",
     "icon": "/home-base/sceneries/99.png",
     "index": 78
   },
