@@ -53,6 +53,8 @@ public abstract class RollenBasis {
 	public static final String CLAN2 = "#RTCLAN2";
 
 	private static HttpServer api;
+	/** Antworten der CoC-API-Attrappe: Pfad (z. B. "/clans/#RTCLAN1") -> JSON; sonst 404. */
+	public static final java.util.concurrent.ConcurrentHashMap<String, String> API = new java.util.concurrent.ConcurrentHashMap<>();
 
 	/** Alle Aufrufe von addRoleToMember/removeRoleFromMember als „+ userId roleId“ / „- userId roleId“. */
 	public final List<String> rollenAenderungen = new CopyOnWriteArrayList<>();
@@ -67,7 +69,15 @@ public abstract class RollenBasis {
 		try {
 			api = HttpServer.create(new InetSocketAddress("127.0.0.1", 18951), 0);
 			api.createContext("/", ex -> {
-				ex.sendResponseHeaders(404, -1);
+				String antwort = API.get(ex.getRequestURI().getPath().replaceFirst("^/v1", ""));
+				if (antwort == null) {
+					ex.sendResponseHeaders(404, -1);
+				} else {
+					byte[] b = antwort.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+					ex.getResponseHeaders().add("Content-Type", "application/json");
+					ex.sendResponseHeaders(200, b.length);
+					ex.getResponseBody().write(b);
+				}
 				ex.close();
 			});
 			api.setExecutor(null);
@@ -81,6 +91,7 @@ public abstract class RollenBasis {
 	public void rollenAufbau() {
 		assumeTrue(F2PCwlNachtragTest.verbinden(), "keine Wegwerf-Datenbank (LEGEND_TEST_DB_URL)");
 		apiAttrappe();
+		API.clear();
 		aufraeumen();
 		DBUtil.executeUpdate("INSERT INTO clans (tag, name, index) VALUES (?, 'Testclan Eins', 1)", CLAN1);
 		DBUtil.executeUpdate("INSERT INTO clans (tag, name, index) VALUES (?, 'Testclan Zwei', 2)", CLAN2);
@@ -230,6 +241,9 @@ public abstract class RollenBasis {
 		for (int i = 0; i + 1 < optionen.length; i += 2) {
 			OptionMapping o = mock(OptionMapping.class);
 			when(o.getAsString()).thenReturn(optionen[i + 1]);
+			final String wert = optionen[i + 1];
+			when(o.getAsInt()).thenAnswer(x -> Integer.parseInt(wert));
+			when(o.getAsBoolean()).thenReturn(Boolean.parseBoolean(optionen[i + 1]));
 			when(ev.getOption(optionen[i])).thenReturn(o);
 		}
 		ReplyCallbackAction defer = mock(ReplyCallbackAction.class);
