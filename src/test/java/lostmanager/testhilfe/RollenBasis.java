@@ -102,7 +102,14 @@ public abstract class RollenBasis {
 			rollen.put(id, r);
 		}
 		guild = mock(Guild.class);
-		when(guild.getRoleById(any(String.class))).thenAnswer(i -> rollen.get(i.getArgument(0, String.class)));
+		// wie JDA: leere oder nicht numerische ID wirft statt null zu liefern
+		when(guild.getRoleById(any(String.class))).thenAnswer(i -> {
+			String id = i.getArgument(0, String.class);
+			if (id == null || !id.matches("\\d{1,20}")) {
+				throw new IllegalArgumentException("ungueltige ID: " + id);
+			}
+			return rollen.get(id);
+		});
 		when(guild.getMemberById(any(String.class))).thenAnswer(i -> mitglieder.get(i.getArgument(0, String.class)));
 		when(guild.addRoleToMember(any(Member.class), any(Role.class))).thenAnswer(i -> {
 			Member m = i.getArgument(0);

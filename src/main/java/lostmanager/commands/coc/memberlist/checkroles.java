@@ -189,7 +189,7 @@ public class checkroles extends ListenerAdapter {
 						getRoleDisplayName(roleDB), user.getUserID()));
 				membersWithoutRole++;
 			} else {
-				Role expectedRole = guild.getRoleById(expectedRoleId);
+				Role expectedRole = lostmanager.util.DiscordRolle.oderNull(guild, expectedRoleId);
 				if (expectedRole == null) {
 					// Role doesn't exist in Discord server
 					missingRolesList.add(String.format("%s - **%s** - <@%s> (Rolle nicht konfiguriert)",
@@ -216,9 +216,9 @@ public class checkroles extends ListenerAdapter {
 			description.append("**✅ Alle verlinkten Mitglieder haben die korrekte Discord-Rolle!**\n");
 		} else {
 			description.append("**Mitglieder ohne korrekte Discord-Rolle:**\n");
-			for (String member : missingRolesList) {
-				description.append(member).append("\n");
-			}
+			// Bis 50 Zeilen à ~100 Zeichen passen nicht in die 4096 Zeichen einer Embed-Beschreibung.
+			lostmanager.util.LangeListe.anhaengen(description, missingRolesList,
+					lostmanager.util.LangeListe.BESCHREIBUNG_WEICH);
 		}
 
 		// Create refresh button
