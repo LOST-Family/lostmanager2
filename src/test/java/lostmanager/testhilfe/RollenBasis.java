@@ -93,6 +93,12 @@ public abstract class RollenBasis {
 		assumeTrue(F2PCwlNachtragTest.verbinden(), "keine Wegwerf-Datenbank (LEGEND_TEST_DB_URL)");
 		apiAttrappe();
 		API.clear();
+		// Andere Tests der Suite löschen member_signoffs in der gemeinsamen Wegwerf-DB: Tabelle (Aufbau wie
+		// in der echten Datenbank, pg_dump -s vom 10.12.2026) notfalls neu anlegen.
+		DBUtil.executeUpdate("CREATE TABLE IF NOT EXISTS member_signoffs (id bigserial PRIMARY KEY, "
+				+ "player_tag text NOT NULL UNIQUE, start_date timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP, "
+				+ "end_date timestamp, reason text, created_by_discord_id text NOT NULL, "
+				+ "created_at timestamp DEFAULT CURRENT_TIMESTAMP, receive_pings boolean DEFAULT false)");
 		aufraeumen();
 		DBUtil.executeUpdate("INSERT INTO clans (tag, name, index) VALUES (?, 'Testclan Eins', 1)", CLAN1);
 		DBUtil.executeUpdate("INSERT INTO clans (tag, name, index) VALUES (?, 'Testclan Zwei', 2)", CLAN2);
