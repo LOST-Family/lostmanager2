@@ -80,8 +80,17 @@ public class ApiUtil {
 		return umschalterWerte;
 	}
 
+	/** Nur für Tests: lenkt alle API-Abfragen auf eine lokale Attrappe um (null = aus). */
+	private static volatile String testBasisUrl = null;
+
+	public static void setzeBasisUrlFuerTests(String url) {
+		testBasisUrl = url;
+	}
+
 	/** Aktuelle Basisadresse der API. */
 	public static String basisUrl() {
+		String test = testBasisUrl;
+		if (test != null) return test;
 		String url = umschalter()[0];
 		return url != null ? url : BASIS_URL;
 	}
