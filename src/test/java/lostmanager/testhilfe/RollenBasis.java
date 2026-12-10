@@ -65,10 +65,11 @@ public abstract class RollenBasis {
 
 	private static synchronized void apiAttrappe() {
 		if (api != null) {
+			lostmanager.apiutil.ApiUtil.setzeBasisUrlFuerTests("http://127.0.0.1:" + api.getAddress().getPort() + "/v1");
 			return;
 		}
 		try {
-			api = HttpServer.create(new InetSocketAddress("127.0.0.1", 18951), 0);
+			api = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
 			api.createContext("/", ex -> {
 				String antwort = API.get(ex.getRequestURI().getPath().replaceFirst("^/v1", ""));
 				if (antwort == null) {
@@ -83,6 +84,8 @@ public abstract class RollenBasis {
 			});
 			api.setExecutor(null);
 			api.start();
+			// Freier Port und Umlenkung über die Test-Naht: nie die echte API, unabhängig von COC_API_BASE_URL.
+			lostmanager.apiutil.ApiUtil.setzeBasisUrlFuerTests("http://127.0.0.1:" + api.getAddress().getPort() + "/v1");
 		} catch (java.io.IOException e) {
 			// Port belegt: die Befehle fallen beim Clan-Namen auf die Datenbank zurück, nur langsamer.
 		}

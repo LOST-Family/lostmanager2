@@ -32,7 +32,7 @@ import net.dv8tion.jda.api.interactions.modals.ModalMapping;
 /**
  * Unterbau der Kickpunkt-Tests: Wegwerf-Datenbank (nie die echte), JDA-Attrappen, die
  * jede Antwort des Befehls aufschreiben, CoC-API auf einen lokalen 404-Server
- * umgelenkt (tests-kp.sh, Port 18952). Alle Testdaten tragen "#KPT" / "93..." und
+ * umgelenkt (freier Port, ApiUtil.setzeBasisUrlFuerTests). Alle Testdaten tragen "#KPT" / "93..." und
  * werden vor und nach jedem Test gelöscht.
  */
 public abstract class KpBasis {
@@ -53,16 +53,19 @@ public abstract class KpBasis {
 
 	private static synchronized void apiAttrappe() {
 		if (api != null) {
+			lostmanager.apiutil.ApiUtil.setzeBasisUrlFuerTests("http://127.0.0.1:" + api.getAddress().getPort() + "/v1");
 			return;
 		}
 		try {
-			api = HttpServer.create(new InetSocketAddress("127.0.0.1", 18952), 0);
+			api = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
 			api.createContext("/", ex -> {
 				ex.sendResponseHeaders(404, -1);
 				ex.close();
 			});
 			api.setExecutor(null);
 			api.start();
+			// Freier Port und Umlenkung über die Test-Naht: nie die echte API, unabhängig von COC_API_BASE_URL.
+			lostmanager.apiutil.ApiUtil.setzeBasisUrlFuerTests("http://127.0.0.1:" + api.getAddress().getPort() + "/v1");
 		} catch (java.io.IOException e) {
 			// Port belegt: Clan-Namen fallen dann auf die Datenbank zurück, nur langsamer
 		}

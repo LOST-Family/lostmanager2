@@ -56,18 +56,21 @@ abstract class WebBasis {
 
 	static com.sun.net.httpserver.HttpServer cocAttrappe;
 
-	/** CoC-API-Attrappe auf 127.0.0.1:18953 (siehe tests-web.sh): antwortet auf alles mit 404, sofort. */
+	/** CoC-API-Attrappe auf freiem Port (Test-Naht ApiUtil.setzeBasisUrlFuerTests): antwortet auf alles mit 404, sofort. */
 	static synchronized void cocAttrappeStarten() {
 		if (cocAttrappe != null) {
+			lostmanager.apiutil.ApiUtil.setzeBasisUrlFuerTests("http://127.0.0.1:" + cocAttrappe.getAddress().getPort() + "/v1");
 			return;
 		}
 		try {
-			cocAttrappe = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 18953), 0);
+			cocAttrappe = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
 			cocAttrappe.createContext("/", ex -> {
 				ex.sendResponseHeaders(404, -1);
 				ex.close();
 			});
 			cocAttrappe.start();
+			// Freier Port und Umlenkung über die Test-Naht: nie die echte API, unabhängig von COC_API_BASE_URL.
+			lostmanager.apiutil.ApiUtil.setzeBasisUrlFuerTests("http://127.0.0.1:" + cocAttrappe.getAddress().getPort() + "/v1");
 		} catch (java.io.IOException e) {
 			// Port belegt: dann nur langsamer, nie die echte API
 		}
