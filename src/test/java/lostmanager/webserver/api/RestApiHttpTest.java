@@ -33,8 +33,9 @@ class RestApiHttpTest extends WebBasis {
 	}
 
 	@AfterAll
-	static void stoppen() {
+	static void stoppen() throws Exception {
 		server.stop();
+		WebBasis.trennen();
 	}
 
 	@BeforeEach

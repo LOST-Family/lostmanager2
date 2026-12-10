@@ -153,6 +153,13 @@ abstract class WebBasis {
 		Bot.setJda(null);
 	}
 
+	/** Verbindung zur Wegwerf-DB schliessen: spaeter laufende Tests (andere Tabellen/Zustand) sollen frisch verbinden. */
+	static void trennen() throws java.sql.SQLException {
+		if (System.getenv("LEGEND_TEST_DB_URL") != null) {
+			lostmanager.dbutil.Connection.getConnection().close();
+		}
+	}
+
 	static boolean db() {
 		return VerwaltungsWegHttpTest.verbinden();
 	}
