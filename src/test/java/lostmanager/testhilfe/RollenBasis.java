@@ -33,6 +33,7 @@ import net.dv8tion.jda.api.interactions.InteractionHook;
 import net.dv8tion.jda.api.interactions.commands.OptionMapping;
 import net.dv8tion.jda.api.requests.restaction.interactions.ReplyCallbackAction;
 import net.dv8tion.jda.api.requests.restaction.WebhookMessageEditAction;
+import net.dv8tion.jda.api.requests.restaction.WebhookMessageCreateAction;
 import net.dv8tion.jda.api.requests.restaction.AuditableRestAction;
 
 /**
@@ -248,7 +249,18 @@ public abstract class RollenBasis {
 		}
 		ReplyCallbackAction defer = mock(ReplyCallbackAction.class);
 		when(ev.deferReply()).thenReturn(defer);
-		InteractionHook hook = mock(InteractionHook.class);
+		InteractionHook hook = mock(InteractionHook.class, inv -> {
+			if (inv.getMethod().getName().equals("sendMessageEmbeds")) {
+				Object erstes = inv.getArgument(0);
+				if (erstes instanceof MessageEmbed e) {
+					lauf.antworten.add(e.getDescription());
+				}
+				WebhookMessageCreateAction<net.dv8tion.jda.api.entities.Message> neu = mock(
+						WebhookMessageCreateAction.class, Answers.RETURNS_SELF);
+				return neu;
+			}
+			return Answers.RETURNS_DEFAULTS.answer(inv);
+		});
 		when(ev.getHook()).thenReturn(hook);
 		WebhookMessageEditAction<net.dv8tion.jda.api.entities.Message> edit = mock(WebhookMessageEditAction.class,
 				Answers.RETURNS_SELF);
@@ -268,6 +280,13 @@ public abstract class RollenBasis {
 		when(ev.getChannel()).thenReturn(kanal);
 		lauf.event = ev;
 		return lauf;
+	}
+
+	/** Rollen-Option (getAsRole) für einen Befehl. */
+	public static void rolleOption(Lauf lauf, String name, Role rolle) {
+		OptionMapping o = mock(OptionMapping.class);
+		when(o.getAsRole()).thenReturn(rolle);
+		when(lauf.event.getOption(name)).thenReturn(o);
 	}
 
 	/** Wartet, bis ein Befehl nach dem Antworten seine Rollenänderungen fertig hat (Thread läuft weiter). */
