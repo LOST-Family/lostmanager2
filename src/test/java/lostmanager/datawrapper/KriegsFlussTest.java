@@ -91,6 +91,12 @@ class KriegsFlussTest {
 	@BeforeEach
 	void aufbau() {
 		assumeTrue(F2PCwlNachtragTest.verbinden(), "keine Wegwerf-Datenbank (LEGEND_TEST_DB_URL)");
+		// Andere Tests löschen member_signoffs in der gemeinsamen Wegwerf-DB: notfalls neu anlegen (Aufbau wie echt).
+		DBUtil.executeUpdate("CREATE TABLE IF NOT EXISTS member_signoffs (id bigserial PRIMARY KEY, "
+				+ "player_tag text NOT NULL UNIQUE, start_date timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP, "
+				+ "end_date timestamp, reason text, created_by_discord_id text NOT NULL, "
+				+ "created_at timestamp DEFAULT CURRENT_TIMESTAMP, receive_pings boolean DEFAULT false)");
+		ApiUtil.PAUSE.erfolg(); // andere Tests (Pausentests) können die gemeinsame API-Pause hinterlassen haben
 		API.clear();
 		gesendet.clear();
 		bearbeitet.clear();
