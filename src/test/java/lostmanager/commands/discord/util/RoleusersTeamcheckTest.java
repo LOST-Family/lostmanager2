@@ -102,7 +102,10 @@ class RoleusersTeamcheckTest extends RollenBasis {
 		rolleOption(l, "role", r);
 		new roleusers().onSlashCommandInteraction(l.event);
 		l.antwort();
-		Thread.sleep(300);
+		// Folge-Embeds kommen asynchron: mit Frist warten statt fest schlafen (unter Last sonst wackelig).
+		for (int i = 0; i < 100 && l.antworten.size() < 4; i++) {
+			Thread.sleep(100);
+		}
 		assertTrue(l.antworten.size() >= 4, "auf mehrere Embeds verteilt: " + l.antworten.size());
 		for (String teil : l.antworten) {
 			assertTrue(teil.length() <= 4096);
