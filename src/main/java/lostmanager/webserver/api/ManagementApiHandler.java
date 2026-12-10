@@ -74,6 +74,16 @@ public class ManagementApiHandler implements HttpHandler {
 			String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
 			JSONObject json = new JSONObject(body);
 
+			// Nur echte Discord-IDs: User.getClanRoles()/isAdmin() legen fuer jede unbekannte ID eine
+			// Zeile in users an (siehe /api/users/{id}), und links/link haengt Spieler an die Ziel-ID.
+			for (String feld : new String[] { "discordUserId", "targetUserId" }) {
+				if (json.has(feld) && !json.isNull(feld) && !RestApiServer.istDiscordId(json.optString(feld, null))) {
+					sendResponse(exchange, 400,
+							new JSONObject().put("success", false).put("error", "Invalid " + feld).toString());
+					return;
+				}
+			}
+
 			String path = exchange.getRequestURI().getPath();
 			String subPath = path.replaceFirst("^/api/manage/?", "");
 
