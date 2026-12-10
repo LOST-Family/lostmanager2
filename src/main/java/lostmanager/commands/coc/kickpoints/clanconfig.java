@@ -119,14 +119,18 @@ public class clanconfig extends ListenerAdapter {
 
 				Clan c = new Clan(clantag);
 
-				if (c.getDaysKickpointsExpireAfter() == null) {
-					DBUtil.executeUpdate(
-							"INSERT INTO clan_settings (clan_tag, max_kickpoints, kickpoints_expire_after_days, min_season_wins) VALUES (?, ?, ?, ?)",
-							clantag, max, days, wins);
-				} else {
-					DBUtil.executeUpdate(
-							"UPDATE clan_settings SET max_kickpoints = ?, kickpoints_expire_after_days = ?, min_season_wins = ? WHERE clan_tag = ?",
-							max, days, wins, clantag);
+				var geschrieben = c.getDaysKickpointsExpireAfter() == null
+						? DBUtil.executeUpdate(
+								"INSERT INTO clan_settings (clan_tag, max_kickpoints, kickpoints_expire_after_days, min_season_wins) VALUES (?, ?, ?, ?)",
+								clantag, max, days, wins)
+						: DBUtil.executeUpdate(
+								"UPDATE clan_settings SET max_kickpoints = ?, kickpoints_expire_after_days = ?, min_season_wins = ? WHERE clan_tag = ?",
+								max, days, wins, clantag);
+				if (geschrieben == null || geschrieben.getSecond() == null || geschrieben.getSecond() < 1) {
+					// DBUtil.executeUpdate schluckt SQL-Fehler (null): sonst zeigte die Bestätigung die alten Werte als "bearbeitet"
+					event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
+							"Speichern gescheitert (Datenbankfehler).", MessageUtil.EmbedType.ERROR)).queue();
+					return;
 				}
 
 				c = new Clan(clantag); // frisch lesen, sonst zeigt die Bestätigung die alte Gültigkeitsdauer (zwischengespeichert)

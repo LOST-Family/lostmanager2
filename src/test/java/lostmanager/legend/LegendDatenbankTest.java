@@ -348,6 +348,9 @@ class LegendDatenbankTest {
 	void ersteSichtungUndLaufGegenEchteApi() {
 		assumeTrue(System.getenv("API_UMSCHALTER") != null || System.getenv("LOST_MANAGER_API_KEY") != null,
 				"keine CoC-API konfiguriert");
+		// Mit umgelenkter Attrappen-API (lmtests-Skripte) gibt es keine echten Legend-Spieler.
+		String basis = System.getenv("COC_API_BASE_URL");
+		assumeTrue(basis == null || !basis.contains("127.0.0.1"), "CoC-API zeigt auf eine lokale Attrappe");
 		DBUtil.executeUpdate("INSERT INTO clans (tag, name, index) VALUES ('#2YUPV0UYC', 'LOST 3', 3)");
 		Instant jetzt = Instant.now();
 		LegendWertung.suche(jetzt);

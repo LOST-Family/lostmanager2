@@ -50,11 +50,16 @@ public class RestApiServer {
     private final String allowedOrigin;
 
     public RestApiServer(int port) {
+        this(port, System.getenv("REST_API_TOKEN"), "true".equalsIgnoreCase(System.getenv("REST_API_ALLOW_NO_AUTH")),
+                System.getenv("REST_API_ALLOWED_ORIGIN"));
+    }
+
+    /** Test-Naht: Token, Unauth-Schalter und Origin ohne Umgebungsvariablen vorgeben. */
+    RestApiServer(int port, String token, boolean allowNoAuth, String origin) {
         this.port = port;
         this.objectMapper = new ObjectMapper();
-        this.apiToken = System.getenv("REST_API_TOKEN");
-        this.allowNoAuth = "true".equalsIgnoreCase(System.getenv("REST_API_ALLOW_NO_AUTH"));
-        String origin = System.getenv("REST_API_ALLOWED_ORIGIN");
+        this.apiToken = token;
+        this.allowNoAuth = allowNoAuth;
         this.allowedOrigin = (origin == null || origin.isEmpty()) ? "*" : origin;
 
         if (this.apiToken == null || this.apiToken.isEmpty()) {
@@ -135,6 +140,11 @@ public class RestApiServer {
                 handleException(exchange, "SideclansHandler", e);
             }
         }
+    }
+
+    /** Tatsächlich gebundener Port (bei Port 0 der vom System vergebene); -1, solange nicht gestartet. */
+    int boundPort() {
+        return server == null ? -1 : server.getAddress().getPort();
     }
 
     public void stop() {

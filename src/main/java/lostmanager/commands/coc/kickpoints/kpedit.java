@@ -81,7 +81,7 @@ public class kpedit extends ListenerAdapter {
 			TextInput kpamountti = TextInput.create("amount", "Anzahl Kickpunkte", TextInputStyle.SHORT)
 					.setPlaceholder("z.B. 1").setValue(kp.getAmount() + "").setMinLength(1).build();
 			TextInput dateti = TextInput.create("date", "Datum", TextInputStyle.SHORT).setPlaceholder("z.B. 31.01.2025")
-					.setValue(kp.getDate().format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))).setMinLength(1).build();
+					.setValue(kp.getDate().atZoneSameInstant(ZoneId.of("Europe/Berlin")).format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))).setMinLength(1).build();
 
 			Modal modal = Modal.create("kpedit_" + id, "Kickpunkt bearbeiten")
 					.addComponents(ActionRow.of(reasonti), ActionRow.of(dateti), ActionRow.of(kpamountti)).build();

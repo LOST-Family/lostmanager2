@@ -61,4 +61,25 @@ class KickpunktAblaufTest {
 		assertEquals(ablauf, KickpunktAblauf.mitDatumVerschoben(null, ablauf, LocalDate.of(2026, 11, 29)));
 		assertEquals(ablauf, KickpunktAblauf.mitDatumVerschoben(t("2026-12-01T18:30:00Z"), ablauf, null));
 	}
+
+	/** Neuer Kickpunkt: Ablauf liegt auf Berliner Mitternacht, egal in welcher Zone die JVM läuft. */
+	@Test
+	void neuerAblaufBerlinerMitternachtUnabhaengigVonJvmZone() {
+		java.util.TimeZone vorher = java.util.TimeZone.getDefault();
+		try {
+			for (String zone : new String[] { "UTC", "Europe/Berlin", "America/New_York" }) {
+				java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone));
+				// Winter: 10.12.2026 + 30 Tage = 09.01.2027 00:00 Berlin = 08.01. 23:00 UTC
+				assertEquals(java.time.Instant.parse("2027-01-08T23:00:00Z"),
+						KickpunktAblauf.ablauf(LocalDate.of(2026, 12, 10), 30).toInstant(), zone);
+				// über die Umstellung auf Winterzeit (25.10.2026): trotzdem Mitternacht
+				assertEquals(java.time.Instant.parse("2026-11-13T23:00:00Z"),
+						KickpunktAblauf.ablauf(LocalDate.of(2026, 10, 15), 30).toInstant(), zone);
+				assertEquals(java.time.Instant.parse("2026-08-13T22:00:00Z"),
+						KickpunktAblauf.ablauf(LocalDate.of(2026, 7, 15), 30).toInstant(), zone);
+			}
+		} finally {
+			java.util.TimeZone.setDefault(vorher);
+		}
+	}
 }

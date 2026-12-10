@@ -140,10 +140,9 @@ public class cwlmemberstatus extends ListenerAdapter {
 				try {
 					String messageContent = event.getMessage().getContentRaw();
 					List<String> userIds = extractUserIdsFromMessage(messageContent);
-					if (!userIds.isEmpty()) {
-						event.getInteraction().getMessageChannel().sendMessage(
-								String.join(" ", userIds.stream().map(uid -> "<@" + uid + ">").toArray(String[]::new)))
-								.queue();
+					// Eine Nachricht fasst höchstens 2000 Zeichen (~86 Erwähnungen): in Stücke teilen.
+					for (String nachricht : lostmanager.util.LangeListe.pingNachrichten(userIds)) {
+						event.getInteraction().getMessageChannel().sendMessage(nachricht).queue();
 					}
 				} catch (Exception e) {
 					event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
@@ -284,9 +283,8 @@ public class cwlmemberstatus extends ListenerAdapter {
 
 			description.append("**Im Clan (").append(inClan.size()).append("):**\n");
 			if (!inClan.isEmpty()) {
-				for (String member : inClan) {
-					description.append(member).append("\n");
-				}
+				// Große Rollen: die Liste darf die 4096 Zeichen des Embeds nicht allein sprengen.
+				lostmanager.util.LangeListe.anhaengen(description, inClan, 3000);
 			} else {
 				description.append("---\n");
 			}
@@ -347,7 +345,14 @@ public class cwlmemberstatus extends ListenerAdapter {
 				Button pingButton = Button.primary("cwlmsping", "Nicht im Clan pingen");
 				buttons.add(pingButton);
 				// Encode user IDs and store in message content directly
-				messageContent = encodeUserIds(notInClanUserIds);
+				// Ab 188 IDs passt die Kodierung nicht mehr in eine Nachricht (2000 Zeichen): dann
+				// ohne Ping-Knopf, statt dass die ganze Antwort am Limit scheitert.
+				String kodiert = lostmanager.util.LangeListe.kodiereIds(notInClanUserIds);
+				if (kodiert == null) {
+					buttons.remove(pingButton);
+				} else {
+					messageContent = kodiert;
+				}
 			}
 
 			// Add timestamp
