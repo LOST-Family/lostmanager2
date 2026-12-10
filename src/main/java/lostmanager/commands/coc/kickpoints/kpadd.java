@@ -130,6 +130,14 @@ public class kpadd extends ListenerAdapter {
 							MessageUtil.EmbedType.ERROR)).queue();
 					return;
 				}
+				if (reason.length() > lostmanager.dbutil.DBManager.GRUND_MAX) {
+					// Die Spalte fasst nur 100 Zeichen: früher scheiterte der INSERT still und der
+					// Nutzer las nur "Fehler beim Hinzufügen ... versuche es erneut".
+					event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
+							"Der Grund darf höchstens " + lostmanager.dbutil.DBManager.GRUND_MAX + " Zeichen lang sein.",
+							MessageUtil.EmbedType.ERROR)).queue();
+					return;
+				}
 				String date = event.getValue("date").getAsString();
 				String playertag = event.getValue("tag").getAsString().trim();
 
