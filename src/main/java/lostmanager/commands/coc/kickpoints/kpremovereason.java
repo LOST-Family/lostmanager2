@@ -65,7 +65,14 @@ public class kpremovereason extends ListenerAdapter {
 				return;
 			}
 
-			DBUtil.executeUpdate("DELETE FROM kickpoint_reasons WHERE name = ? AND clan_tag = ?", reason, clantag);
+			var geloescht = DBUtil.executeUpdate("DELETE FROM kickpoint_reasons WHERE name = ? AND clan_tag = ?", reason,
+					clantag);
+			if (geloescht == null || geloescht.getSecond() == null || geloescht.getSecond() < 1) {
+				// DBUtil.executeUpdate schluckt SQL-Fehler und liefert null: nicht "gelöscht" melden
+				event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
+						"Löschen gescheitert (Datenbankfehler).", MessageUtil.EmbedType.ERROR)).queue();
+				return;
+			}
 
 			String desc = "Der Kickpunkt-Grund wurde als Vorlage gelöscht.\n";
 			desc += "Grund: " + reason + "\n";
