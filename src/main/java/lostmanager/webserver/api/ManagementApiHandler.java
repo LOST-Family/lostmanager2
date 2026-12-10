@@ -212,14 +212,14 @@ public class ManagementApiHandler implements HttpHandler {
 		JSONArray roleChanges = new JSONArray();
 
 		String userid = p.getUser().getUserID();
-		Guild guild = Bot.getJda().getGuildById(Bot.guild_id);
+		Guild guild = Bot.getJda() == null ? null : Bot.getJda().getGuildById(Bot.guild_id);
 		if (guild != null) {
 			Member member = guild.getMemberById(userid);
 			if (member != null) {
 				String memberroleid = c.getRoleID(Clan.Role.MEMBER);
-				Role memberrole = memberroleid != null ? guild.getRoleById(memberroleid) : null;
+				Role memberrole = lostmanager.util.DiscordRolle.oderNull(guild, memberroleid);
 				String elderroleid = c.getRoleID(Clan.Role.ELDER);
-				Role elderrole = elderroleid != null ? guild.getRoleById(elderroleid) : null;
+				Role elderrole = lostmanager.util.DiscordRolle.oderNull(guild, elderroleid);
 
 				if (!role.equals("hiddencoleader") && memberrole != null
 						&& !member.getRoles().contains(memberrole)) {
@@ -329,12 +329,12 @@ public class ManagementApiHandler implements HttpHandler {
 		JSONArray roleChanges = new JSONArray();
 
 		String userid = p.getUser().getUserID();
-		Guild guild = Bot.getJda().getGuildById(Bot.guild_id);
+		Guild guild = Bot.getJda() == null ? null : Bot.getJda().getGuildById(Bot.guild_id);
 		if (guild != null) {
 			Member member = guild.getMemberById(userid);
 			if (member != null) {
 				String elderroleid = c.getRoleID(Clan.Role.ELDER);
-				Role elderrole = elderroleid != null ? guild.getRoleById(elderroleid) : null;
+				Role elderrole = lostmanager.util.DiscordRolle.oderNull(guild, elderroleid);
 
 				boolean wasElderOrHigher = Player.isElderOrHigherString(oldRole);
 				boolean isNowElderOrHigher = Player.isElderOrHigherString(role);
@@ -423,7 +423,7 @@ public class ManagementApiHandler implements HttpHandler {
 		JSONArray roleChanges = new JSONArray();
 
 		String userid = player.getUser().getUserID();
-		Guild guild = Bot.getJda().getGuildById(Bot.guild_id);
+		Guild guild = Bot.getJda() == null ? null : Bot.getJda().getGuildById(Bot.guild_id);
 		if (guild != null) {
 			Member member = guild.getMemberById(userid);
 			if (member != null) {
@@ -445,9 +445,9 @@ public class ManagementApiHandler implements HttpHandler {
 				}
 
 				String memberroleid = playerclan.getRoleID(Clan.Role.MEMBER);
-				Role memberrole = memberroleid != null ? guild.getRoleById(memberroleid) : null;
+				Role memberrole = lostmanager.util.DiscordRolle.oderNull(guild, memberroleid);
 				String elderroleid = playerclan.getRoleID(Clan.Role.ELDER);
-				Role elderrole = elderroleid != null ? guild.getRoleById(elderroleid) : null;
+				Role elderrole = lostmanager.util.DiscordRolle.oderNull(guild, elderroleid);
 
 				if (memberrole != null && member.getRoles().contains(memberrole) && !hasOtherAccInClan) {
 					guild.removeRoleFromMember(member, memberrole).queue();
@@ -462,7 +462,7 @@ public class ManagementApiHandler implements HttpHandler {
 				}
 
 				String exmemberroleid = Bot.exmember_roleid;
-				Role exmemberrole = exmemberroleid != null ? guild.getRoleById(exmemberroleid) : null;
+				Role exmemberrole = lostmanager.util.DiscordRolle.oderNull(guild, exmemberroleid);
 				if (exmemberrole != null && !inAnyClan && !member.getRoles().contains(exmemberrole)) {
 					guild.addRoleToMember(member, exmemberrole).queue();
 					roleChanges.put(new JSONObject().put("type", "added")
