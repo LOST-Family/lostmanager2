@@ -153,11 +153,18 @@ public class memberstatus extends ListenerAdapter {
 			}
 		}
 
-		String membernotinclanstr = "";
-
-		for (Player p : membernotinclan) {
-			membernotinclanstr += p.getInfoStringDB() + "\n";
+		// Wo stecken die Fehlenden? Ohne das gehen im CWL-Monat die wirklich
+		// Gegangenen unter den CWL-Ablegern unter (10.12.2026).
+		List<NichtImClan> nichtImClan = new ArrayList<>();
+		if (!membernotinclan.isEmpty()) {
+			MitgliedOrt.Familie familie = MitgliedOrt.Familie.ausDatenbank();
+			for (Player p : membernotinclan) {
+				nichtImClan.add(new NichtImClan(p.getInfoStringDB(),
+						MitgliedOrt.einordnen(clantag, p.getJson(), familie),
+						new MemberSignoff(p.getTag()).isActive()));
+			}
 		}
+		String membernotinclanstr = nichtImClanText(nichtImClan);
 
 		String inclannotmemberstr = "";
 
@@ -168,7 +175,7 @@ public class memberstatus extends ListenerAdapter {
 		String desc = "## " + c.getInfoString() + "\n";
 
 		desc += "**Mitglied, ingame nicht im Clan:**\n";
-		desc += membernotinclanstr == "" ? "---\n\n" : MessageUtil.unformat(membernotinclanstr) + "\n";
+		desc += membernotinclanstr == "" ? "---\n\n" : membernotinclanstr + "\n";
 		desc += "**Kein Mitglied, ingame im Clan:**\n";
 		desc += inclannotmemberstr == "" ? "---\n\n" : MessageUtil.unformat(inclannotmemberstr) + "\n";
 		
@@ -196,6 +203,46 @@ public class memberstatus extends ListenerAdapter {
 		desc += signedOffStr == "" ? "---\n\n" : MessageUtil.unformat(signedOffStr) + "\n";
 
 		return kuerzen(desc);
+	}
+
+	/** Ein eingetragenes Mitglied, das ingame nicht im Clan ist. */
+	record NichtImClan(String info, MitgliedOrt.Ort ort, boolean abgemeldet) {
+	}
+
+	/**
+	 * „Mitglied, ingame nicht im Clan“ nach Ort getrennt; die Kandidaten zum
+	 * Austragen (fremder Clan, ohne Clan, nicht abgemeldet) stehen oben, weil der
+	 * Abschnitt sonst als erstes gekürzt würde. Leer bei leerer Liste.
+	 */
+	static String nichtImClanText(List<NichtImClan> liste) {
+		if (liste.isEmpty()) {
+			return "";
+		}
+		StringBuilder weg = new StringBuilder(), wegAbgemeldet = new StringBuilder(), anderer = new StringBuilder(),
+				neben = new StringBuilder(), unbekannt = new StringBuilder();
+		for (NichtImClan n : liste) {
+			String zeile = "- " + MessageUtil.unformat(String.valueOf(n.info()))
+					+ MessageUtil.unformat(MitgliedOrt.zusatz(n.ort())) + (n.abgemeldet() ? " (abgemeldet)" : "") + "\n";
+			switch (n.ort().art()) {
+			case FREMDER_CLAN, OHNE_CLAN -> (n.abgemeldet() ? wegAbgemeldet : weg).append(zeile);
+			case ANDERER_LOST_CLAN -> anderer.append(zeile);
+			case EIGENER_NEBENCLAN -> neben.append(zeile);
+			default -> unbekannt.append(zeile);
+			}
+		}
+		StringBuilder t = new StringBuilder();
+		abschnitt(t, "Nicht mehr in der Familie (fremder Clan/ohne Clan) – austragen?", weg);
+		abschnitt(t, "Profil nicht abrufbar", unbekannt);
+		abschnitt(t, "Abgemeldet, ingame außerhalb der Familie", wegAbgemeldet);
+		abschnitt(t, "In einem anderen LOST-Clan", anderer);
+		abschnitt(t, "Im eigenen Nebenclan (z. B. CWL)", neben);
+		return t.toString();
+	}
+
+	private static void abschnitt(StringBuilder t, String titel, StringBuilder zeilen) {
+		if (zeilen.length() > 0) {
+			t.append("*").append(titel).append(":*\n").append(zeilen);
+		}
 	}
 
 	/** Embed-Beschreibung höchstens 4096 Zeichen, sonst wirft JDA beim Bauen. */
