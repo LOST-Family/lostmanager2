@@ -64,7 +64,14 @@ public class kpremove extends ListenerAdapter {
 		String desc = "";
 
 		if (kp.getDescription() != null) {
-			DBUtil.executeUpdate("DELETE FROM kickpoints WHERE id = ?", id);
+			var geloescht = DBUtil.executeUpdate("DELETE FROM kickpoints WHERE id = ?", id);
+			if (geloescht == null || geloescht.getSecond() == null || geloescht.getSecond() < 1) {
+				// DBUtil.executeUpdate schluckt SQL-Fehler und liefert null: nicht "gelöscht" melden
+				event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
+						"Der Kickpunkt konnte nicht gelöscht werden (Datenbankfehler).", MessageUtil.EmbedType.ERROR))
+						.queue();
+				return;
+			}
 			desc += "Der Kickpunkt mit der ID " + id + " wurde gelöscht.";
 			event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title, desc, MessageUtil.EmbedType.SUCCESS))
 					.queue();

@@ -67,8 +67,14 @@ public class kpeditreason extends ListenerAdapter {
 				return;
 			}
 
-			DBUtil.executeUpdate("UPDATE kickpoint_reasons SET amount = ? WHERE name = ? AND clan_tag = ?", amount,
-					reason, clantag);
+			var geschrieben = DBUtil.executeUpdate("UPDATE kickpoint_reasons SET amount = ? WHERE name = ? AND clan_tag = ?",
+					amount, reason, clantag);
+			if (geschrieben == null || geschrieben.getSecond() == null || geschrieben.getSecond() < 1) {
+				// DBUtil.executeUpdate schluckt SQL-Fehler und liefert null: nicht "bearbeitet" melden
+				event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
+						"Speichern gescheitert (Datenbankfehler).", MessageUtil.EmbedType.ERROR)).queue();
+				return;
+			}
 
 			String desc = "Der Kickpunkt-Grund wurde bearbeitet.\n";
 			desc += "Grund: " + reason + "\n";

@@ -23,6 +23,16 @@ public final class KickpunktAblauf {
 	}
 
 	/**
+	 * Ablauf eines neuen Kickpunkts: Berliner Mitternacht des Tages {@code datum}
+	 * plus {@code tage}. Das Datum selbst wird als Berliner Mitternacht gespeichert;
+	 * der Ablauf wurde bis 10.12.2026 dagegen mit {@code Timestamp.valueOf(LocalDateTime)}
+	 * in der Zeitzone der JVM gerechnet (Server: UTC) und lag damit 1-2 Stunden zu spaet.
+	 */
+	public static java.sql.Timestamp ablauf(LocalDate datum, int tage) {
+		return java.sql.Timestamp.from(datum.plusDays(tage).atStartOfDay(BERLIN).toInstant());
+	}
+
+	/**
 	 * @return der mitgewanderte Ablauf; unverändert, wenn sich der Tag nicht
 	 *         ändert oder ein alter Wert fehlt
 	 */
