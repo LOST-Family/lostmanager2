@@ -1514,55 +1514,128 @@ public class ListeningEvent {
 		Instant instant = Instant.from(formatter.parse(endTimeStr));
 		java.time.OffsetDateTime endTime = java.time.OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
 
-		StringBuilder message = new StringBuilder();
-		message.append("## Filler in ").append(clan.getInfoString()).append("\n\n");
-
-		boolean hasOptedOut = false;
-		ArrayList<String> fillerTags = new ArrayList<>();
-
-		// Check each war member to see if they have opted out
+		java.util.LinkedHashMap<String, String> namen = new java.util.LinkedHashMap<>();
 		for (int i = 0; i < members.length(); i++) {
 			org.json.JSONObject member = members.getJSONObject(i);
-			String tag = member.getString("tag");
+			namen.put(member.getString("tag"), member.optString("name", null));
+		}
 
-			try {
-				Player player = new Player(tag);
+		FillerPruefung pruefung = fillerPruefen(new ArrayList<>(namen.keySet()), tag -> {
+			Player player = new Player(tag);
+			// Hidden co-leaders are skipped
+			if (player.isHiddenColeader()) {
+				return null;
+			}
+			// Opted out (warPreference = "out") = filler
+			return !player.getWarPreference();
+		}, FILLER_PAUSEN_MS, Thread::sleep);
 
-				// Skip hidden co-leaders
-				if (player.isHiddenColeader()) {
-					continue;
+		// Save fillers to database for this war. Wer nicht prüfbar war, kommt mit hinein:
+		// ohne cw_fillers-Eintrag bekäme er am Kriegsende für fehlende Angriffe den
+		// Kickpunkt, obwohl niemand weiß, ob er Filler war (Backlog 16.11.2026, Frage 3).
+		java.sql.Timestamp endTimeTs = java.sql.Timestamp.from(endTime.toInstant());
+		ArrayList<String> zuSpeichern = new ArrayList<>(pruefung.filler);
+		zuSpeichern.addAll(pruefung.unpruefbar);
+		for (String tag : zuSpeichern) {
+			// Store with war end time as identifier
+			DBUtil.executeUpdate(
+					"INSERT INTO cw_fillers (clan_tag, player_tag, war_end_time) VALUES (?, ?, ?) ON CONFLICT (clan_tag, player_tag, war_end_time) DO NOTHING",
+					clan.getTag(), tag, endTimeTs);
+		}
+
+		sendMessageToChannel(fillerMeldung(clan.getInfoString(), pruefung, namen));
+	}
+
+	/** Pausen vor dem 2. und 3. Durchgang über die Spieler, deren Profil nicht kam. */
+	static long[] FILLER_PAUSEN_MS = { 20_000L, 60_000L };
+
+	/** Ergebnis der Filler-Prüfung, Reihenfolge wie in der Kriegsaufstellung. */
+	static final class FillerPruefung {
+		final ArrayList<String> filler = new ArrayList<>();
+		/** Profil auch nach allen Durchgängen nicht lesbar (API-Ausfall, Feld fehlt). */
+		final ArrayList<String> unpruefbar = new ArrayList<>();
+	}
+
+	@FunctionalInterface
+	interface KriegsVorliebe {
+		/** true = Filler (ausgetragen), false = nicht, null = übergehen. Wirft, wenn nicht lesbar. */
+		Boolean istFiller(String tag) throws Exception;
+	}
+
+	/**
+	 * Prüft jeden Spieler; wessen Profil nicht kam, wird nach einer Pause erneut
+	 * gefragt. Vorher fiel ein Spieler bei der ersten gescheiterten Abfrage still
+	 * heraus und stand nicht in cw_fillers (18.11.2026: zwölf Spieler nach einer
+	 * API-Wartung, „Error checking war preference … null“).
+	 */
+	static FillerPruefung fillerPruefen(java.util.List<String> tags, KriegsVorliebe vorliebe, long[] pausen,
+			lostmanager.util.StartAusloeser.Warten warten) {
+		java.util.Map<String, Boolean> ergebnis = new java.util.HashMap<>();
+		java.util.Set<String> uebergehen = new java.util.HashSet<>();
+		ArrayList<String> offen = new ArrayList<>(tags);
+		for (int durchgang = 0; !offen.isEmpty(); durchgang++) {
+			if (durchgang > 0) {
+				if (durchgang > pausen.length) {
+					break;
 				}
-
-				// Check if this player has opted out (warPreference = "out")
-				boolean isOptedOut = !player.getWarPreference();
-
-				if (isOptedOut) {
-					hasOptedOut = true;
-					fillerTags.add(tag);
-					message.append("- ").append(player.getInfoStringAPI());
-					message.append("\n");
+				System.out.println("Filler: " + offen.size() + " Profil(e) nicht lesbar, neuer Versuch in "
+						+ pausen[durchgang - 1] / 1000 + " s");
+				try {
+					warten.warten(pausen[durchgang - 1]);
+				} catch (final InterruptedException e) {
+					Thread.currentThread().interrupt();
+					break;
 				}
-			} catch (Exception e) {
-				System.err.println("Error checking war preference for player " + tag + ": " + e.getMessage());
+			}
+			ArrayList<String> nochOffen = new ArrayList<>();
+			for (String tag : offen) {
+				try {
+					Boolean filler = vorliebe.istFiller(tag);
+					if (filler == null) {
+						uebergehen.add(tag);
+					} else {
+						ergebnis.put(tag, filler);
+					}
+				} catch (final Exception e) {
+					System.err.println("Error checking war preference for player " + tag + " (Durchgang "
+							+ (durchgang + 1) + "): " + e);
+					nochOffen.add(tag);
+				}
+			}
+			offen = nochOffen;
+		}
+		FillerPruefung p = new FillerPruefung();
+		java.util.Set<String> unpruefbar = new java.util.HashSet<>(offen);
+		for (String tag : tags) {
+			if (unpruefbar.contains(tag)) {
+				p.unpruefbar.add(tag);
+			} else if (Boolean.TRUE.equals(ergebnis.get(tag)) && !uebergehen.contains(tag)) {
+				p.filler.add(tag);
 			}
 		}
+		return p;
+	}
 
-		// Save fillers to database for this war
-		if (!fillerTags.isEmpty()) {
-			java.sql.Timestamp endTimeTs = java.sql.Timestamp.from(endTime.toInstant());
-			for (String tag : fillerTags) {
-				// Store with war end time as identifier
-				DBUtil.executeUpdate(
-						"INSERT INTO cw_fillers (clan_tag, player_tag, war_end_time) VALUES (?, ?, ?) ON CONFLICT (clan_tag, player_tag, war_end_time) DO NOTHING",
-						clan.getTag(), tag, endTimeTs);
+	static String fillerMeldung(String clanInfo, FillerPruefung p, java.util.Map<String, String> namen) {
+		StringBuilder message = new StringBuilder("## Filler in ").append(clanInfo).append("\n\n");
+		if (p.filler.isEmpty()) {
+			message.append("Keine Filler gefunden.\n");
+		}
+		for (String tag : p.filler) {
+			message.append("- ").append(spielerText(tag, namen)).append("\n");
+		}
+		if (!p.unpruefbar.isEmpty()) {
+			message.append("\n⚠️ Nicht prüfbar (Profil nicht abrufbar), zählen vorsichtshalber als Filler - bitte von Hand prüfen:\n");
+			for (String tag : p.unpruefbar) {
+				message.append("- ").append(spielerText(tag, namen)).append("\n");
 			}
 		}
+		return message.toString().stripTrailing();
+	}
 
-		if (hasOptedOut) {
-			sendMessageToChannel(message.toString());
-		} else {
-			sendMessageToChannel("## Filler in " + clan.getInfoString() + "\n\nKeine Filler gefunden.");
-		}
+	private static String spielerText(String tag, java.util.Map<String, String> namen) {
+		String name = namen.get(tag);
+		return name == null || name.isEmpty() ? tag : name + " (" + tag + ")";
 	}
 
 	/**
