@@ -231,6 +231,8 @@ public abstract class RollenBasis {
 		public final List<String> antworten = new CopyOnWriteArrayList<>();
 		public final CountDownLatch erste = new CountDownLatch(1);
 		public SlashCommandInteractionEvent event;
+		/** Zuletzt gesetzter Nachrichtentext (editOriginal(String)). */
+		public volatile String inhalt;
 
 		public String antwort() throws InterruptedException {
 			if (!erste.await(6, TimeUnit.SECONDS)) {
@@ -273,17 +275,25 @@ public abstract class RollenBasis {
 		});
 		when(ev.getHook()).thenReturn(hook);
 		WebhookMessageEditAction<net.dv8tion.jda.api.entities.Message> edit = mock(WebhookMessageEditAction.class,
-				Answers.RETURNS_SELF);
-		Mockito.doAnswer(i -> {
-			lauf.erste.countDown();
-			return null;
-		}).when(edit).queue();
+				inv -> {
+					String n = inv.getMethod().getName();
+					if (n.equals("queue") && inv.getArguments().length == 0) {
+						lauf.erste.countDown();
+						return null;
+					}
+					if (n.equals("setEmbeds") && inv.getArguments().length > 0
+							&& inv.getArgument(0) instanceof MessageEmbed e) {
+						lauf.antworten.add(e.getDescription());
+					}
+					return Answers.RETURNS_SELF.answer(inv);
+				});
 		when(hook.editOriginalEmbeds(any(MessageEmbed[].class))).thenAnswer(i -> {
 			lauf.antworten.add(i.getArgument(0, MessageEmbed.class).getDescription());
 			return edit;
 		});
 		when(hook.editOriginal(any(String.class))).thenAnswer(i -> {
-			lauf.antworten.add(i.getArgument(0, String.class));
+			lauf.inhalt = i.getArgument(0, String.class);
+			lauf.antworten.add(lauf.inhalt);
 			return edit;
 		});
 		MessageChannelUnion kanal = mock(MessageChannelUnion.class, Answers.RETURNS_MOCKS);
