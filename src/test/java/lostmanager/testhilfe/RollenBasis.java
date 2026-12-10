@@ -233,6 +233,7 @@ public abstract class RollenBasis {
 		public SlashCommandInteractionEvent event;
 		/** Zuletzt gesetzter Nachrichtentext (editOriginal(String)). */
 		public volatile String inhalt;
+		public net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent knopfEvent;
 
 		public String antwort() throws InterruptedException {
 			if (!erste.await(6, TimeUnit.SECONDS)) {
@@ -261,6 +262,17 @@ public abstract class RollenBasis {
 		}
 		ReplyCallbackAction defer = mock(ReplyCallbackAction.class);
 		when(ev.deferReply()).thenReturn(defer);
+		InteractionHook hook = hookFuer(lauf);
+		when(ev.getHook()).thenReturn(hook);
+		MessageChannelUnion kanal = mock(MessageChannelUnion.class, Answers.RETURNS_MOCKS);
+		when(ev.getChannel()).thenReturn(kanal);
+		lauf.event = ev;
+		return lauf;
+	}
+
+	/** Hook, der Antworten (editOriginal*, sendMessageEmbeds) im Lauf aufschreibt. */
+	@SuppressWarnings("unchecked")
+	public static InteractionHook hookFuer(Lauf lauf) {
 		InteractionHook hook = mock(InteractionHook.class, inv -> {
 			if (inv.getMethod().getName().equals("sendMessageEmbeds")) {
 				Object erstes = inv.getArgument(0);
@@ -273,7 +285,6 @@ public abstract class RollenBasis {
 			}
 			return Answers.RETURNS_DEFAULTS.answer(inv);
 		});
-		when(ev.getHook()).thenReturn(hook);
 		WebhookMessageEditAction<net.dv8tion.jda.api.entities.Message> edit = mock(WebhookMessageEditAction.class,
 				inv -> {
 					String n = inv.getMethod().getName();
@@ -296,9 +307,30 @@ public abstract class RollenBasis {
 			lauf.antworten.add(lauf.inhalt);
 			return edit;
 		});
-		MessageChannelUnion kanal = mock(MessageChannelUnion.class, Answers.RETURNS_MOCKS);
-		when(ev.getChannel()).thenReturn(kanal);
-		lauf.event = ev;
+		return hook;
+	}
+
+	/** Knopfdruck von {@code userId}; die Antwort steht im Lauf, {@code lauf.event} ist null. */
+	public Lauf knopf(String komponentenId, String userId) {
+		Lauf lauf = new Lauf();
+		net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent ev = mock(
+				net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent.class);
+		when(ev.getComponentId()).thenReturn(komponentenId);
+		net.dv8tion.jda.api.entities.User u = mock(net.dv8tion.jda.api.entities.User.class);
+		when(u.getId()).thenReturn(userId);
+		when(ev.getUser()).thenReturn(u);
+		when(ev.getGuild()).thenReturn(guild);
+		when(ev.deferReply()).thenReturn(mock(ReplyCallbackAction.class));
+		when(ev.deferEdit()).thenReturn(
+				mock(net.dv8tion.jda.api.requests.restaction.interactions.MessageEditCallbackAction.class));
+		InteractionHook knopfHook = hookFuer(lauf);
+		when(ev.getHook()).thenReturn(knopfHook);
+		net.dv8tion.jda.api.entities.Message nachricht = mock(net.dv8tion.jda.api.entities.Message.class);
+		net.dv8tion.jda.api.requests.restaction.MessageEditAction bearbeiten = mock(
+				net.dv8tion.jda.api.requests.restaction.MessageEditAction.class, Answers.RETURNS_SELF);
+		when(nachricht.editMessageComponents()).thenReturn(bearbeiten);
+		when(ev.getMessage()).thenReturn(nachricht);
+		lauf.knopfEvent = ev;
 		return lauf;
 	}
 
