@@ -852,6 +852,20 @@ public class ListeningEvent {
 				baselineMissingForEveryone ? new ArrayList<>() : playersToPenalize, baselineMissingForEveryone);
 	}
 
+	/**
+	 * Das Clanspiel-Fenster, zu dem ein Clanspiel-Event gehört, das jetzt feuert.
+	 *
+	 * Gemessen wird am Anlass (Feuerzeit + Dauer, also der 28. 13:00), nicht an der
+	 * Feuerzeit selbst. Vorher hieß es {@code currentOrPrevious(jetzt)}: eine Erinnerung
+	 * mit mehr als gut sechs Tagen Vorlauf feuert vor dem Fensterbeginn (22. 07:00
+	 * Berlin), bekam so das Fenster des Vormonats, das schon vorbei ist - und lief als
+	 * Endauswertung des Vormonats (Meldung „beendet“, bei Kickpunkt-Events ein zweites
+	 * Mal Kickpunkte für denselben Monat).
+	 */
+	static ClanGamesWindow clanGamesFenster(long jetzt, long dauer) {
+		return ClanGamesWindow.currentOrPrevious(jetzt + Math.max(0L, dauer));
+	}
+
 	private void handleClanGamesEvent(Clan clan) {
 		// Get threshold from action values (default 4000)
 		int threshold = 4000;
@@ -862,7 +876,7 @@ public class ListeningEvent {
 			}
 		}
 
-		ClanGamesWindow window = ClanGamesWindow.currentOrPrevious(System.currentTimeMillis());
+		ClanGamesWindow window = clanGamesFenster(System.currentTimeMillis(), getDurationUntilEnd());
 		ClanGamesResult result = buildClanGamesResult(clan, threshold, window, false);
 
 		// A missing baseline is always worth reporting - otherwise a kickpoint event

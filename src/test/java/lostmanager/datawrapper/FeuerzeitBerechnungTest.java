@@ -218,6 +218,29 @@ class FeuerzeitBerechnungTest {
 	}
 
 	@Test
+	void clanspielErinnerungMitLangemVorlaufWertetNichtDenVormonatAus() {
+		// Erinnerung 7 Tage vor dem 28. 13:00: feuert am 21. 13:00 UTC, vor Fensterbeginn
+		// (22. 07:00 Berlin). Vorher bekam sie das Fenster des Vormonats - schon vorbei, also
+		// lief sie als dessen Endauswertung (Kickpunkt-Event: zweite Strafe für den Vormonat).
+		inZone("UTC", () -> {
+			for (long dauer : new long[] { 7 * TAG, 6 * TAG + 9 * STUNDE, 10 * TAG }) {
+				long feuer = event(ListeningEvent.LISTENINGTYPE.CS, dauer).getTimestamp(utc(2026, 11, 1, 0, 0));
+				lostmanager.util.ClanGamesWindow f = ListeningEvent.clanGamesFenster(feuer, dauer);
+				assertEquals("2026-11", f.getKey(), "Dauer " + dauer);
+				assertEquals("2026-10", lostmanager.util.ClanGamesWindow.currentOrPrevious(feuer).getKey(),
+						"der alte Weg (currentOrPrevious(jetzt)) traf den Vormonat");
+				assertTrue(feuer < f.getEndMillis(), "Erinnerung, keine Endauswertung");
+			}
+			// Dauer 0 (und kurze Vorläufe) unverändert: das Fenster des Monats, schon beendet
+			long feuer = event(ListeningEvent.LISTENINGTYPE.CS, 0).getTimestamp(utc(2026, 11, 1, 0, 0));
+			assertEquals("2026-11", ListeningEvent.clanGamesFenster(feuer, 0).getKey());
+			assertTrue(feuer >= ListeningEvent.clanGamesFenster(feuer, 0).getEndMillis());
+			assertEquals(lostmanager.util.ClanGamesWindow.currentOrPrevious(feuer - STUNDE).getKey(),
+					ListeningEvent.clanGamesFenster(feuer - STUNDE, STUNDE).getKey());
+		});
+	}
+
+	@Test
 	void vorigeUndNaechsteFeuerzeitSindNachbarn() {
 		// Über ein ganzes Jahr stündlich: der vorige Anlass liegt nie in der Zukunft, der nächste
 		// nie in der Vergangenheit (Dauer 0), und zwischen beiden liegt genau ein Monat.
