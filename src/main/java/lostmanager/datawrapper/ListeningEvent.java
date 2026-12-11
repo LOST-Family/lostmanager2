@@ -319,6 +319,15 @@ public class ListeningEvent {
 	}
 
 	public Long getTimestamp() {
+		return getTimestamp(System.currentTimeMillis());
+	}
+
+	/**
+	 * Wie {@link #getTimestamp()}, aber zu einem festen Zeitpunkt {@code jetzt} -
+	 * Test-Naht für Clanspiele und Saisonende, die sonst die Systemuhr lesen.
+	 * Kriegs-, CWL- und Raid-Zeiten kommen ohnehin aus der API.
+	 */
+	Long getTimestamp(long jetzt) {
 		if (timestamptofire == null) {
 			// Special case for "start" triggers (duration = -1)
 			if (getDurationUntilEnd() == -1) {
@@ -337,7 +346,7 @@ public class ListeningEvent {
 			Long endTimeMillis;
 			switch (type) {
 				case CS -> {
-                                    endTimeMillis = c.getCGEndTimeMillis();
+                                    endTimeMillis = c.getCGEndTimeMillis(jetzt);
                                     if (endTimeMillis != null) {
                                         timestamptofire = endTimeMillis - getDurationUntilEnd();
                                     }
@@ -370,7 +379,8 @@ public class ListeningEvent {
                         }
 				case SEASONEND -> {
                                     // Season = calendar month, same definition the /wins command uses
-                                    endTimeMillis = lostmanager.util.SeasonUtil.fetchSeasonEndTime().getTime();
+                                    endTimeMillis = lostmanager.util.SeasonUtil.seasonEnd(java.time.YearMonth
+                                            .from(Instant.ofEpochMilli(jetzt).atOffset(ZoneOffset.UTC))).getTime();
                                     timestamptofire = endTimeMillis - getDurationUntilEnd();
                         }
 				case FIXTIMEINTERVAL -> timestamptofire = getDurationUntilEnd();
@@ -842,6 +852,20 @@ public class ListeningEvent {
 				baselineMissingForEveryone ? new ArrayList<>() : playersToPenalize, baselineMissingForEveryone);
 	}
 
+	/**
+	 * Das Clanspiel-Fenster, zu dem ein Clanspiel-Event gehört, das jetzt feuert.
+	 *
+	 * Gemessen wird am Anlass (Feuerzeit + Dauer, also der 28. 13:00), nicht an der
+	 * Feuerzeit selbst. Vorher hieß es {@code currentOrPrevious(jetzt)}: eine Erinnerung
+	 * mit mehr als gut sechs Tagen Vorlauf feuert vor dem Fensterbeginn (22. 07:00
+	 * Berlin), bekam so das Fenster des Vormonats, das schon vorbei ist - und lief als
+	 * Endauswertung des Vormonats (Meldung „beendet“, bei Kickpunkt-Events ein zweites
+	 * Mal Kickpunkte für denselben Monat).
+	 */
+	static ClanGamesWindow clanGamesFenster(long jetzt, long dauer) {
+		return ClanGamesWindow.currentOrPrevious(jetzt + Math.max(0L, dauer));
+	}
+
 	private void handleClanGamesEvent(Clan clan) {
 		// Get threshold from action values (default 4000)
 		int threshold = 4000;
@@ -852,7 +876,7 @@ public class ListeningEvent {
 			}
 		}
 
-		ClanGamesWindow window = ClanGamesWindow.currentOrPrevious(System.currentTimeMillis());
+		ClanGamesWindow window = clanGamesFenster(System.currentTimeMillis(), getDurationUntilEnd());
 		ClanGamesResult result = buildClanGamesResult(clan, threshold, window, false);
 
 		// A missing baseline is always worth reporting - otherwise a kickpoint event
@@ -939,6 +963,18 @@ public class ListeningEvent {
 	}
 
 	/**
+	 * Die Saison, zu der ein Saisonende-Event gehört, das jetzt feuert: gemessen am
+	 * Anlass (Feuerzeit + Dauer = Monatsanfang UTC), nicht an der Feuerzeit. Vorher
+	 * {@code evaluatedSeason(jetzt)}: eine Erinnerung, die in den ersten zwölf Stunden
+	 * eines Monats feuert (Vorlauf ≈ Monatslänge, z. B. 30d im 30-Tage-Monat), fiel in
+	 * die Nachfrist des Saisonwechsels, bekam die schon beendete Vormonatssaison und lief
+	 * als deren Endauswertung - bei Kickpunkt-Events ein zweites Mal Kickpunkte.
+	 */
+	static java.time.YearMonth saisonFuer(long jetzt, long dauer) {
+		return lostmanager.util.SeasonUtil.evaluatedSeason(jetzt + Math.max(0L, dauer));
+	}
+
+	/**
 	 * Reports every member below the required amount of season wins and - for
 	 * kickpoint events - hands out kickpoints for it.
 	 *
@@ -962,7 +998,7 @@ public class ListeningEvent {
 
 		// The season being judged - at the boundary the calendar month has already
 		// rolled over, so "current month" would be the new, still empty season
-		java.time.YearMonth season = lostmanager.util.SeasonUtil.evaluatedSeason(System.currentTimeMillis());
+		java.time.YearMonth season = saisonFuer(System.currentTimeMillis(), getDurationUntilEnd());
 		long seasonEndMillis = lostmanager.util.SeasonUtil.seasonEnd(season).getTime();
 		boolean seasonOver = System.currentTimeMillis() >= seasonEndMillis;
 
@@ -1096,7 +1132,7 @@ public class ListeningEvent {
 
 		// The season being judged - see handleSeasonWinsEvent for why this is not
 		// simply the current calendar month
-		java.time.YearMonth season = lostmanager.util.SeasonUtil.evaluatedSeason(System.currentTimeMillis());
+		java.time.YearMonth season = saisonFuer(System.currentTimeMillis(), getDurationUntilEnd());
 		java.sql.Timestamp seasonStart = lostmanager.util.SeasonUtil.seasonStart(season);
 		java.sql.Timestamp seasonEnd = lostmanager.util.SeasonUtil.seasonEnd(season);
 		boolean seasonOver = System.currentTimeMillis() >= seasonEnd.getTime();
@@ -2963,6 +2999,31 @@ public class ListeningEvent {
 	}
 
 	/**
+	 * Clanname für Meldungsköpfe, ohne dass ein Ausfall von {@code /clans/{tag}} die
+	 * Meldung kippt: zuerst aus den schon vorliegenden Kriegsdaten, dann aus der API,
+	 * dann aus der Datenbank, zuletzt der Tag. {@link Clan#getNameAPI()} wirft bei
+	 * fehlender Antwort eine NullPointerException.
+	 *
+	 * @param kriegsSeite die eigene Seite aus den Kriegsdaten ({@code clan}), darf null sein
+	 */
+	static String clanName(Clan clan, org.json.JSONObject kriegsSeite) {
+		String name = kriegsSeite != null ? kriegsSeite.optString("name", "") : "";
+		if (!name.isEmpty()) {
+			return name;
+		}
+		try {
+			name = clan.getNameAPI();
+		} catch (final RuntimeException e) {
+			name = null;
+		}
+		if (name != null && !name.isEmpty()) {
+			return name;
+		}
+		String db = clan.getDisplayName();
+		return db != null ? db : clan.getTag();
+	}
+
+	/**
 	 * Eigene Nachricht für alle Nicht-Raid-Typen. Bei CW/CWL mit Kriegskopf wie die
 	 * anderen Kriegsmeldungen; Dauer 0 heißt: Ereignis am Ende.
 	 */
@@ -2976,11 +3037,11 @@ public class ListeningEvent {
 		String ende;
 		switch (type) {
 			case CW -> {
-				kopf = "## " + clan.getNameAPI() + " Clankrieg - ";
+				kopf = "## " + clanName(clan, null) + " Clankrieg - ";
 				ende = "**Krieg beendet.**";
 			}
 			case CWLDAY -> {
-				kopf = "## " + clan.getNameAPI() + " CWL - ";
+				kopf = "## " + clanName(clan, null) + " CWL - ";
 				ende = "**Kriegstag beendet.**";
 			}
 			case CS -> {
@@ -4304,7 +4365,9 @@ public class ListeningEvent {
 		int freeHits = getConfiguredFreeHits();
 
 		StringBuilder message = new StringBuilder();
-		message.append("## ").append(clan.getNameAPI())
+		// Name aus dem Krieg wie bei den verpassten Angriffen (61871d0): getNameAPI ist ein
+		// eigener Abruf, dessen Ausfall (NPE) Meldung und Kickpunkte kippte.
+		message.append("## ").append(clanName(clan, clanData))
 				.append(" Clankrieg – Schlechte Angriffe (").append(targetStars).append(" ★)\n");
 		if (freeHits > 0) {
 			message.append("-# Freie Fehlversuche pro Spieler in diesem Krieg: ").append(freeHits).append("\n");
