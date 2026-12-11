@@ -156,4 +156,59 @@ class CwdonatorCwlTest {
 		assertNull(cwdonator.kriegsbeginn(new JSONObject()));
 		assertNull(cwdonator.kriegsbeginn(new JSONObject().put("startTime", "morgen")));
 	}
+
+	@Test
+	void tagVergleichOhneRauteUndGrossKlein() {
+		Map<String, JSONObject> kriege = new HashMap<>();
+		kriege.put("#A1", krieg("preparation", seite("#lost", 2, 1), seite("#X")));
+		ArrayList<Player> a = cwdonator.cwlTagesaufstellung("LOST", liga("inWar", List.of(List.of("#A1"))),
+				kriege::get);
+		assertNotNull(a);
+		assertEquals(List.of(1, 2), plaetze(a));
+		assertEquals("#lost-1", a.get(0).getTag());
+	}
+
+	@Test
+	void ohneMitgliederlisteNichts() {
+		Map<String, JSONObject> kriege = new HashMap<>();
+		kriege.put("#A1", krieg("preparation", new JSONObject().put("tag", WIR), seite("#X")));
+		assertNull(cwdonator.cwlTagesaufstellung(WIR, liga("inWar", List.of(List.of("#A1"))), kriege::get));
+	}
+
+	@Test
+	void mitgliedOhneKartenplatzKommtAnsEnde() {
+		JSONArray m = new JSONArray();
+		m.put(new JSONObject().put("tag", "#OHNE").put("name", "Ohne"));
+		m.put(new JSONObject().put("tag", "#ZWEI").put("name", "Zwei").put("mapPosition", 2));
+		m.put(new JSONObject().put("tag", "#EINS").put("name", "Eins").put("mapPosition", 1));
+		Map<String, JSONObject> kriege = new HashMap<>();
+		kriege.put("#A1", krieg("preparation", new JSONObject().put("tag", WIR).put("members", m), seite("#X")));
+		ArrayList<Player> a = cwdonator.cwlTagesaufstellung(WIR, liga("inWar", List.of(List.of("#A1"))), kriege::get);
+		assertEquals(List.of("#EINS", "#ZWEI", "#OHNE"), List.of(a.get(0).getTag(), a.get(1).getTag(), a.get(2).getTag()));
+		assertEquals(List.of(1, 2, 3), plaetze(a));
+	}
+
+	@Test
+	void rundeOhneKriegsliste() {
+		Map<String, JSONObject> kriege = new HashMap<>();
+		kriege.put("#A1", krieg("preparation", seite(WIR, 1), seite("#X")));
+		JSONObject l = liga("inWar", List.of(List.of("#A1")));
+		l.getJSONArray("rounds").put(new JSONObject()); // nächste Runde noch ohne warTags
+		assertEquals(1, cwdonator.cwlTagesaufstellung(WIR, l, kriege::get).size());
+		assertNull(cwdonator.cwlTagesaufstellung(WIR, new JSONObject().put("state", "inWar"), kriege::get),
+				"ohne rounds nichts");
+		assertNull(cwdonator.cwlTagesaufstellung(WIR, new JSONObject().put("state", "groupNotFound")
+				.put("rounds", new JSONArray()), kriege::get));
+	}
+
+	@Test
+	void spaetesteRundeEntscheidetAuchWennFruehereVorbereitetWirkt() {
+		// Die späteste Runde mit eigenem Krieg ist beendet: nichts mehr einzuteilen, auch
+		// wenn eine frühere (veraltete) Antwort noch „preparation“ zeigt.
+		Map<String, JSONObject> kriege = new HashMap<>();
+		kriege.put("#A1", krieg("preparation", seite(WIR, 1), seite("#X")));
+		kriege.put("#A2", krieg("warEnded", seite(WIR, 1), seite("#Y")));
+		assertNull(cwdonator.cwlTagesaufstellung(WIR, liga("inWar", List.of(List.of("#A1"), List.of("#A2"))),
+				kriege::get));
+	}
 }

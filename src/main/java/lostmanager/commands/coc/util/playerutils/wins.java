@@ -128,12 +128,18 @@ public class wins extends ListenerAdapter {
 					// Sort by wins descending
 					playerWinsDataList.sort((a, b) -> b.wins.compareTo(a.wins));
 
+					// Ungekürzt warf buildEmbed ab etwa 80 verlinkten Mitgliedern (> 4096 Zeichen),
+					// und der Befehl meldete nur einen Fehler. clan_members hält auch Ausgetretene.
+					List<String> zeilen = new ArrayList<>();
 					for (int i = 0; i < playerWinsDataList.size(); i++) {
 						PlayerWinsData data = playerWinsDataList.get(i);
 						String warning = data.hasWarning ? " ⚠️" : "";
-						desc += (i + 1) + ". " + MessageUtil.unformat(data.player.getInfoStringDB()) + ": **"
-								+ data.wins + "** Wins" + warning + "\n";
+						zeilen.add((i + 1) + ". " + MessageUtil.unformat(data.player.getInfoStringDB()) + ": **"
+								+ data.wins + "** Wins" + warning);
 					}
+					StringBuilder sb = new StringBuilder(desc);
+					lostmanager.util.LangeListe.anhaengen(sb, zeilen, lostmanager.util.LangeListe.BESCHREIBUNG_WEICH);
+					desc = sb.toString();
 
 					if (playerWinsDataList.isEmpty()) {
 						desc += "Keine Daten für diese Season verfügbar.\n";

@@ -70,7 +70,7 @@ public class missinghits extends ListenerAdapter {
                             boolean playerHasMissing = false;
 
                             Set<String> clansToCheck = new java.util.LinkedHashSet<>();
-                            Clan apiClan = player.getClanAPI();
+                            Clan apiClan = clanAusApi(player);
                             if (apiClan != null)
                                 clansToCheck.add(apiClan.getTag());
                             Clan dbClan = player.getClanDB();
@@ -153,6 +153,21 @@ public class missinghits extends ListenerAdapter {
                 e.printStackTrace();
             }
         }, "MissingHits-" + event.getUser().getId()).start();
+    }
+
+    /**
+     * Clan laut Spielerprofil, null wenn das Profil nicht abrufbar ist (404 nach Sperre/
+     * Löschung, API-Pause). getClanAPI warf dann eine NPE (new JSONObject(null)); die
+     * kippte den ganzen Bericht aller Accounts auf „Ein Fehler ist aufgetreten“ – und bei
+     * API-Ausfall kam der Hinweis aus {@link #antwort} nie zum Zug. Geprüft wird dann
+     * über den Clan aus der Datenbank und alle LOST-Clans weiter.
+     */
+    static Clan clanAusApi(Player player) {
+        try {
+            return player.getClanAPI();
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private static boolean tagsMatch(String t1, String t2) {
@@ -382,9 +397,7 @@ public class missinghits extends ListenerAdapter {
                     }
                 }
 
-                String sql = "SELECT data::text::integer FROM achievement_data WHERE player_tag = ? AND type = 'CLANGAMES_POINTS' AND time = ? ORDER BY time LIMIT 1";
-                Integer pointsStart = DBUtil.getValueFromSQL(sql, Integer.class, player.getTag(),
-                        java.sql.Timestamp.from(gamesStart.toInstant()));
+                Integer pointsStart = clanGamesStartwert(player.getTag(), gamesStart);
 
                 if (pointsStart != null) {
                     int earned = currentPoints - pointsStart;
@@ -399,6 +412,23 @@ public class missinghits extends ListenerAdapter {
                 /* ignore */ }
         }
         return "";
+    }
+
+    /**
+     * Startwert „Games Champion“ für die Clan Games ab {@code gamesStart}. Vorher wurde nur
+     * ein Schnappschuss GENAU zum Start (22. 07:00) gesucht. Den gibt es aber nicht, wenn
+     * der Bot über den Start neu gestartet wurde oder jemand während der Spiele dazukam –
+     * dann trägt {@code Bot.backfillClanGamesBaselines} ihn mit der Uhrzeit des Nachtrags
+     * ein, und /missinghits zeigte für diese Spieler die Clan Games nie an. Jetzt wie beim
+     * Clan-Games-Event ({@code ListeningEvent.getClanGamesBaseline}): der früheste
+     * Schnappschuss ab dem Ende der vorigen Spiele bis zum Ende dieser.
+     */
+    static Integer clanGamesStartwert(String playerTag, ZonedDateTime gamesStart) {
+        lostmanager.util.ClanGamesWindow fenster = lostmanager.util.ClanGamesWindow
+                .forMonth(java.time.YearMonth.from(gamesStart));
+        return DBUtil.getValueFromSQL("SELECT data::text::integer FROM achievement_data WHERE player_tag = ? "
+                + "AND type = 'CLANGAMES_POINTS' AND time >= ? AND time < ? ORDER BY time ASC LIMIT 1",
+                Integer.class, playerTag, fenster.getBaselineLookupStart(), fenster.getEndTimestamp());
     }
 
     /**
