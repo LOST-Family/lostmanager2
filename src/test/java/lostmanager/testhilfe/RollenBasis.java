@@ -152,6 +152,10 @@ public abstract class RollenBasis {
 					: java.util.concurrent.CompletableFuture.failedFuture(new RuntimeException("Unknown Member")));
 			return a;
 		});
+		when(guild.getId()).thenReturn(GUILD_BOT);
+		for (Role r : rollen.values()) {
+			when(r.getGuild()).thenReturn(guild);
+		}
 		JDA jda = mock(JDA.class);
 		when(jda.getGuildById(any(String.class))).thenAnswer(i -> GUILD_BOT.equals(i.getArgument(0)) ? guild : null);
 		Bot.setJda(jda);
@@ -250,6 +254,10 @@ public abstract class RollenBasis {
 		public SlashCommandInteractionEvent event;
 		/** Zuletzt gesetzter Nachrichtentext (editOriginal(String)). */
 		public volatile String inhalt;
+		/** Direkte Antwort (replyEmbeds) war ephemeral. */
+		public volatile boolean ephemeral;
+		/** Ob überhaupt deferReply/deferEdit aufgerufen wurde. */
+		public volatile boolean aufgeschoben;
 		public net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent knopfEvent;
 
 		public String antwort() throws InterruptedException {
@@ -278,13 +286,35 @@ public abstract class RollenBasis {
 			when(ev.getOption(optionen[i])).thenReturn(o);
 		}
 		ReplyCallbackAction defer = mock(ReplyCallbackAction.class);
-		when(ev.deferReply()).thenReturn(defer);
+		when(ev.deferReply()).thenAnswer(i -> {
+			lauf.aufgeschoben = true;
+			return defer;
+		});
+		when(ev.replyEmbeds(any(MessageEmbed.class), any(MessageEmbed[].class)))
+				.thenAnswer(i -> direkteAntwort(lauf, i.getArgument(0, MessageEmbed.class)));
 		InteractionHook hook = hookFuer(lauf);
 		when(ev.getHook()).thenReturn(hook);
 		MessageChannelUnion kanal = mock(MessageChannelUnion.class, Answers.RETURNS_MOCKS);
 		when(ev.getChannel()).thenReturn(kanal);
 		lauf.event = ev;
 		return lauf;
+	}
+
+	/** Antwort ohne Aufschub: schreibt den Text auf, merkt setEphemeral(true), queue() zählt als Antwort. */
+	public static ReplyCallbackAction direkteAntwort(Lauf lauf, MessageEmbed e) {
+		return mock(ReplyCallbackAction.class, inv -> {
+			String n = inv.getMethod().getName();
+			if (n.equals("setEphemeral")) {
+				lauf.ephemeral = Boolean.TRUE.equals(inv.getArgument(0));
+			}
+			if (n.equals("queue") && inv.getArguments().length == 0) {
+				// erst hier aufschreiben: dann ist setEphemeral schon durch
+				lauf.antworten.add(e.getDescription());
+				lauf.erste.countDown();
+				return null;
+			}
+			return Answers.RETURNS_SELF.answer(inv);
+		});
 	}
 
 	/** Hook, der Antworten (editOriginal*, sendMessageEmbeds) im Lauf aufschreibt. */
@@ -338,8 +368,12 @@ public abstract class RollenBasis {
 		when(ev.getUser()).thenReturn(u);
 		when(ev.getGuild()).thenReturn(guild);
 		when(ev.deferReply()).thenReturn(mock(ReplyCallbackAction.class));
-		when(ev.deferEdit()).thenReturn(
-				mock(net.dv8tion.jda.api.requests.restaction.interactions.MessageEditCallbackAction.class));
+		when(ev.deferEdit()).thenAnswer(i -> {
+			lauf.aufgeschoben = true;
+			return mock(net.dv8tion.jda.api.requests.restaction.interactions.MessageEditCallbackAction.class);
+		});
+		when(ev.replyEmbeds(any(MessageEmbed.class), any(MessageEmbed[].class)))
+				.thenAnswer(i -> direkteAntwort(lauf, i.getArgument(0, MessageEmbed.class)));
 		InteractionHook knopfHook = hookFuer(lauf);
 		when(ev.getHook()).thenReturn(knopfHook);
 		net.dv8tion.jda.api.entities.Message nachricht = mock(net.dv8tion.jda.api.entities.Message.class);
