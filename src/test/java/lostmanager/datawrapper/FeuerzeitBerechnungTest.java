@@ -241,6 +241,28 @@ class FeuerzeitBerechnungTest {
 	}
 
 	@Test
+	void saisonErinnerungAmMonatsanfangWertetNichtDenVormonatAus() {
+		// 30d vor dem Ende eines 30-Tage-Monats = 1. 00:00 UTC, mitten in der 12-h-Nachfrist
+		// des Saisonwechsels. Vorher: Vormonat, schon vorbei -> dessen Endauswertung.
+		ListeningEvent.LISTENINGTYPE s = ListeningEvent.LISTENINGTYPE.SEASONEND;
+		long[][] faelle = { { 30 * TAG, utc(2026, 11, 2, 0, 0) }, { 28 * TAG, utc(2027, 2, 3, 0, 0) },
+				{ 30 * TAG + 18 * STUNDE, utc(2026, 12, 5, 0, 0) } };
+		String[] erwartet = { "2026-11", "2027-02", "2026-12" };
+		for (int i = 0; i < faelle.length; i++) {
+			long dauer = faelle[i][0];
+			long feuer = event(s, dauer).getTimestamp(faelle[i][1]);
+			java.time.YearMonth saison = ListeningEvent.saisonFuer(feuer, dauer);
+			assertEquals(erwartet[i], saison.toString(), "Dauer " + dauer);
+			assertTrue(feuer < lostmanager.util.SeasonUtil.seasonEnd(saison).getTime(), "Erinnerung, Saison läuft");
+			assertNotEquals(erwartet[i], lostmanager.util.SeasonUtil.evaluatedSeason(feuer).toString(),
+					"der alte Weg traf den Vormonat");
+		}
+		// Dauer 0 am Monatsanfang (auch 30 min verspätet nachgeholt) bleibt die beendete Saison
+		assertEquals("2026-11", ListeningEvent.saisonFuer(utc(2026, 12, 1, 0, 30), 0).toString());
+		assertEquals("2026-11", ListeningEvent.saisonFuer(utc(2026, 11, 24, 0, 0), 7 * TAG).toString());
+	}
+
+	@Test
 	void vorigeUndNaechsteFeuerzeitSindNachbarn() {
 		// Über ein ganzes Jahr stündlich: der vorige Anlass liegt nie in der Zukunft, der nächste
 		// nie in der Vergangenheit (Dauer 0), und zwischen beiden liegt genau ein Monat.

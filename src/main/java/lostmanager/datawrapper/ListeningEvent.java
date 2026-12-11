@@ -963,6 +963,18 @@ public class ListeningEvent {
 	}
 
 	/**
+	 * Die Saison, zu der ein Saisonende-Event gehört, das jetzt feuert: gemessen am
+	 * Anlass (Feuerzeit + Dauer = Monatsanfang UTC), nicht an der Feuerzeit. Vorher
+	 * {@code evaluatedSeason(jetzt)}: eine Erinnerung, die in den ersten zwölf Stunden
+	 * eines Monats feuert (Vorlauf ≈ Monatslänge, z. B. 30d im 30-Tage-Monat), fiel in
+	 * die Nachfrist des Saisonwechsels, bekam die schon beendete Vormonatssaison und lief
+	 * als deren Endauswertung - bei Kickpunkt-Events ein zweites Mal Kickpunkte.
+	 */
+	static java.time.YearMonth saisonFuer(long jetzt, long dauer) {
+		return lostmanager.util.SeasonUtil.evaluatedSeason(jetzt + Math.max(0L, dauer));
+	}
+
+	/**
 	 * Reports every member below the required amount of season wins and - for
 	 * kickpoint events - hands out kickpoints for it.
 	 *
@@ -986,7 +998,7 @@ public class ListeningEvent {
 
 		// The season being judged - at the boundary the calendar month has already
 		// rolled over, so "current month" would be the new, still empty season
-		java.time.YearMonth season = lostmanager.util.SeasonUtil.evaluatedSeason(System.currentTimeMillis());
+		java.time.YearMonth season = saisonFuer(System.currentTimeMillis(), getDurationUntilEnd());
 		long seasonEndMillis = lostmanager.util.SeasonUtil.seasonEnd(season).getTime();
 		boolean seasonOver = System.currentTimeMillis() >= seasonEndMillis;
 
@@ -1120,7 +1132,7 @@ public class ListeningEvent {
 
 		// The season being judged - see handleSeasonWinsEvent for why this is not
 		// simply the current calendar month
-		java.time.YearMonth season = lostmanager.util.SeasonUtil.evaluatedSeason(System.currentTimeMillis());
+		java.time.YearMonth season = saisonFuer(System.currentTimeMillis(), getDurationUntilEnd());
 		java.sql.Timestamp seasonStart = lostmanager.util.SeasonUtil.seasonStart(season);
 		java.sql.Timestamp seasonEnd = lostmanager.util.SeasonUtil.seasonEnd(season);
 		boolean seasonOver = System.currentTimeMillis() >= seasonEnd.getTime();
