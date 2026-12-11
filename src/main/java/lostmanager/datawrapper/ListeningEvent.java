@@ -4155,8 +4155,10 @@ public class ListeningEvent {
 		if (mapposition >= map.getFirst() && mapposition <= map.getSecond()) {
 			return false; // would donate for himself
 		}
-		if (!player.getWarPreference()) {
-			return false; // opted out of the war
+		// Wie /cwdonator (4eee6d8): ohne Profil aus der API warf getWarPreference eine NPE
+		// und brach die ganze Auslosung des Events ab. Nicht prüfbar = nicht losbar.
+		if (!lostmanager.commands.coc.util.clanutils.cwdonator.kriegsbereit(player)) {
+			return false; // opted out of the war (or not readable)
 		}
 		if (excludeLeaders && isLeaderOrCoLeaderForEvent(player)) {
 			return false;

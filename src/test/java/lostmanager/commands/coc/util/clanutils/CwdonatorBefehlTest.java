@@ -241,6 +241,27 @@ class CwdonatorBefehlTest extends RollenBasis {
 	}
 
 	@Test
+	void spenderEventUeberstehtNichtAbrufbareSpielerdaten() throws Exception {
+		grundlage();
+		krieg(5);
+		// Dasselbe im automatischen Spender-Event (ListeningEvent.isEligibleDonatorForEvent):
+		// vorher warf getWarPreference die NPE dort ebenso und brach die ganze Auslosung ab.
+		API.remove("/players/#RTW4");
+		java.util.ArrayList<lostmanager.datawrapper.Player> spieler = new lostmanager.datawrapper.Clan(CLAN1)
+				.getWarMemberList();
+		java.lang.reflect.Method m = lostmanager.datawrapper.ListeningEvent.class.getDeclaredMethod(
+				"isEligibleDonatorForEvent", lostmanager.datawrapper.Player.class, lostmanager.util.Tuple.class,
+				boolean.class, Integer.class);
+		m.setAccessible(true);
+		lostmanager.datawrapper.ListeningEvent ev = new lostmanager.datawrapper.ListeningEvent(0);
+		lostmanager.util.Tuple<Integer, Integer> bereich = new lostmanager.util.Tuple<>(1, 3);
+		for (lostmanager.datawrapper.Player p : spieler) {
+			boolean erwartet = p.getTag().equals("#RTW5");
+			assertEquals(erwartet, m.invoke(ev, p, bereich, false, null), p.getTag());
+		}
+	}
+
+	@Test
 	void kriegsgroesseOhneZuordnung() throws Exception {
 		grundlage();
 		krieg(12);

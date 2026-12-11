@@ -707,7 +707,7 @@ public class cwdonator extends ListenerAdapter {
 	 * der Befehls-Thread starb und die Antwort hing bei „denkt nach…“. Nicht prüfbar
 	 * heißt jetzt: nicht als Spender losen.
 	 */
-	static boolean kriegsbereit(Player player) {
+	public static boolean kriegsbereit(Player player) {
 		try {
 			return player.getWarPreference();
 		} catch (RuntimeException e) {
