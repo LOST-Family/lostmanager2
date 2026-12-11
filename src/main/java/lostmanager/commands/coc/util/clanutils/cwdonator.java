@@ -37,6 +37,23 @@ public class cwdonator extends ListenerAdapter {
 		event.deferReply().queue();
 
 		new Thread(() -> {
+			try {
+				beantworte(event);
+			} catch (Throwable t) {
+				// Ohne diesen Fang stirbt der Thread still und die Antwort bleibt ewig bei "denkt nach".
+				System.err.println("cwdonator: Abbruch: " + t);
+				t.printStackTrace();
+				event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed("CW-Spender",
+						"Beim Auslosen der Spender ist ein Fehler aufgetreten. Bitte später erneut versuchen.",
+						MessageUtil.EmbedType.ERROR)).queue();
+			}
+		}, "CwdonatorCommand-" + event.getUser().getId()).start();
+
+	}
+
+	@SuppressWarnings("null")
+	private void beantworte(SlashCommandInteractionEvent event) {
+		{
 			String title = "CW-Spender";
 
 			OptionMapping clanOption = event.getOption("clan");
@@ -229,8 +246,7 @@ public class cwdonator extends ListenerAdapter {
 			});
 			event.getChannel().sendMessage(desc).queue();
 
-		}, "CwdonatorCommand-" + event.getUser().getId()).start();
-
+		}
 	}
 
 	@SuppressWarnings("null")
@@ -672,8 +688,8 @@ public class cwdonator extends ListenerAdapter {
 		if (mapposition >= map.getFirst() && mapposition <= map.getSecond()) {
 			return false; // would donate for himself
 		}
-		if (!player.getWarPreference()) {
-			return false; // opted out of the war
+		if (!kriegsbereit(player)) {
+			return false; // opted out of the war (oder nicht prüfbar)
 		}
 		if (excludeLeaders && isLeaderOrCoLeader(player)) {
 			return false;
@@ -683,6 +699,21 @@ public class cwdonator extends ListenerAdapter {
 			return th != null && th >= minTh;
 		}
 		return true;
+	}
+
+	/**
+	 * Kriegsbereitschaft (warPreference) aus /players. Liefert die API für einen Spieler
+	 * nichts (404, Ausfall, Feld fehlt), warf getWarPreference eine NPE/JSONException;
+	 * der Befehls-Thread starb und die Antwort hing bei „denkt nach…“. Nicht prüfbar
+	 * heißt jetzt: nicht als Spender losen.
+	 */
+	static boolean kriegsbereit(Player player) {
+		try {
+			return player.getWarPreference();
+		} catch (RuntimeException e) {
+			System.err.println("cwdonator: Kriegsbereitschaft von " + player.getTag() + " nicht lesbar: " + e);
+			return false;
+		}
 	}
 
 	/**

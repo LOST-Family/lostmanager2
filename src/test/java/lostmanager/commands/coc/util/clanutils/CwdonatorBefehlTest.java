@@ -227,6 +227,20 @@ class CwdonatorBefehlTest extends RollenBasis {
 	}
 
 	@Test
+	void spielerDatenNichtAbrufbarBefehlAntwortetTrotzdem() throws Exception {
+		grundlage();
+		krieg(5);
+		// /players/… von Platz 4 liefert 404 (Namensänderung/Tagwechsel, API-Schluckauf):
+		// vorher warf getWarPreference eine NPE, der Thread starb, die Antwort hing.
+		// Plätze 4 und 5 nicht abrufbar: für 1–3 ist niemand prüfbar, 4–5 bekommt trotzdem einen.
+		API.remove("/players/#RTW4");
+		API.remove("/players/#RTW5");
+		String a = cwdonator(VIZE, "clan", CLAN1);
+		assertTrue(a.contains("1-3: kein geeigneter Spender verfügbar"), a);
+		assertNotNull(spender(a).get("4-5"), a);
+	}
+
+	@Test
 	void kriegsgroesseOhneZuordnung() throws Exception {
 		grundlage();
 		krieg(12);
