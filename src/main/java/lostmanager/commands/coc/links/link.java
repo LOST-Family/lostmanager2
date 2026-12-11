@@ -13,6 +13,11 @@ import net.dv8tion.jda.api.interactions.commands.OptionMapping;
 
 public class link extends ListenerAdapter {
 
+	/** Discord-Nutzer-IDs sind Snowflakes: reine Ziffern, heute 17 bis 19 Stellen (mit Luft: 15 bis 20). */
+	static boolean istNutzerId(String id) {
+		return id != null && id.matches("[0-9]{15,20}");
+	}
+
 	@SuppressWarnings("null")
 	@Override
 	public void onSlashCommandInteraction(SlashCommandInteractionEvent event) {
@@ -53,7 +58,16 @@ public class link extends ListenerAdapter {
 			if (useroption != null) {
 				userid = useroption.getAsMentionable().getId();
 			} else {
-				userid = useridoption.getAsString();
+				userid = useridoption.getAsString().trim();
+			}
+			// Nur echte Nutzer (wie CR-/BS-Manager 2dca413): „user“ ist MENTIONABLE, eine Rolle
+			// landete sonst als discord_id in players, Freitext („abc“, „<@…>“) ebenso.
+			if ((useroption != null && useroption.getAsMentionable() instanceof net.dv8tion.jda.api.entities.Role)
+					|| !link.istNutzerId(userid)) {
+				event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
+						"Bitte einen Discord-Nutzer bzw. eine gültige Nutzer-ID (nur Ziffern) angeben, keine Rolle.",
+						MessageUtil.EmbedType.ERROR)).queue();
+				return;
 			}
 
 			Player p = new Player(tag);

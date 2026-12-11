@@ -55,7 +55,16 @@ public class relink extends ListenerAdapter {
 			if (useroption != null) {
 				userid = useroption.getAsMentionable().getId();
 			} else {
-				userid = useridoption.getAsString();
+				userid = useridoption.getAsString().trim();
+			}
+			// Nur echte Nutzer (wie CR-/BS-Manager 2dca413): „user“ ist MENTIONABLE, eine Rolle
+			// landete sonst als discord_id in players, Freitext („abc“, „<@…>“) ebenso.
+			if ((useroption != null && useroption.getAsMentionable() instanceof net.dv8tion.jda.api.entities.Role)
+					|| !link.istNutzerId(userid)) {
+				event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
+						"Bitte einen Discord-Nutzer bzw. eine gültige Nutzer-ID (nur Ziffern) angeben, keine Rolle.",
+						MessageUtil.EmbedType.ERROR)).queue();
+				return;
 			}
 
 			Player p = new Player(tag);
