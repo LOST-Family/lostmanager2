@@ -623,4 +623,49 @@ class LegendTaktTest extends RollenBasis {
 		LegendWertung.tick(t("2026-12-28T05:35:00Z"));
 		assertFalse(LegendWertung.gemeldet("trophyhunt", "2026-12"));
 	}
+
+	// ------------------------------------------------------------------
+	// LEGEND_TROCKEN=1: nichts posten, keine Rollen, nichts als gemeldet eintragen
+	// ------------------------------------------------------------------
+
+	@Test
+	void trockenlaufPostetNichtsUndVerbrauchtKeinenAnspruch() throws Exception {
+		boolean vorher = LegendWertung.TROCKEN;
+		LegendWertung.TROCKEN = true;
+		try {
+			java.lang.reflect.Field f = LegendWertung.class.getDeclaredField("trockenGemeldet");
+			f.setAccessible(true);
+			((java.util.Set<?>) f.get(null)).clear();
+			LocalDate d27 = LocalDate.of(2026, 12, 27);
+			pdDaten(S2, d27);
+			beobachtet(S3);
+			LegendWertung.buchen("#LGA", "Anna", LegendRegeln.LIGA_2, HUNT_DEZ, Map.of(LocalDate.of(2026, 12, 22), 300),
+					8, 0, false);
+			DBUtil.executeUpdate("INSERT INTO legend_spieler (player_tag, name, liga, gesehen) VALUES ('#LGA', 'Anna', ?, now())",
+					LegendRegeln.LIGA_2);
+			if (trophyRolle != null) {
+				mitglied("910000000000000601");
+				mitRolle.add(mitglied("910000000000000602"));
+			}
+			setze("letzteErfolgreicheSuche", t("2026-12-28T05:30:00Z"));
+
+			LegendWertung.perfectDayPruefen(t("2026-12-28T05:40:00Z"));
+			// Im Trockenlauf wartet der Abschluss nicht auf die (nie eingetragene) Tagesrangliste.
+			assertNotNull(LegendWertung.saisonAbschlussFaellig(t("2026-12-28T05:40:00Z"), true));
+			LegendWertung.saisonAbschlussPruefen(t("2026-12-28T05:40:00Z"));
+			LegendWertung.huntPruefen(t("2026-12-28T05:40:00Z"));
+			LegendWertung.rollePruefen(t("2026-12-27T05:30:00Z"));
+
+			assertTrue(pd.texte.isEmpty(), pd.alles());
+			assertTrue(hunt.texte.isEmpty(), hunt.alles());
+			assertTrue(rollenAenderungen.isEmpty(), rollenAenderungen.toString());
+			assertFalse(LegendWertung.gemeldet("perfectday", "2026-12-27"), "Trockenlauf verbraucht keinen Anspruch");
+			assertFalse(LegendWertung.gemeldet("perfectday-abschluss", String.valueOf(S2)));
+			assertFalse(LegendWertung.gemeldet("trophyhunt", "2026-12"));
+			assertNull(DBUtil.getValueFromSQL("SELECT player_tag FROM trophyhunt_sieger WHERE monat = '2026-12'",
+					String.class), "Trockenlauf trägt keinen Sieger ein");
+		} finally {
+			LegendWertung.TROCKEN = vorher;
+		}
+	}
 }
