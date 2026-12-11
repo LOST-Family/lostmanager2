@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import lostmanager.testhilfe.RollenBasis;
+import lostmanager.util.ListeningEventService;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.entities.channel.unions.GuildChannelUnion;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
@@ -189,5 +190,16 @@ class ListeningeventBefehlTest extends RollenBasis {
 	void unbekannteIdLoeschenOderBearbeiten() throws Exception {
 		assertTrue(lauf("remove", VIZE1, "id", "987654321").text().contains("existiert nicht"));
 		assertTrue(lauf("edit", VIZE1, "id", "987654321").text().contains("existiert nicht"));
+	}
+
+	// ------------------------------------------------------------------ Dauer
+
+	@Test
+	void dauerUeberlaufWirdAbgewiesen() {
+		// 10^12 Tage passen nicht in einen long (ms) – vorher still übergelaufen.
+		IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+				() -> ListeningEventService.parseDuration("1000000000000d"));
+		assertTrue(e.getMessage().contains("zu groß"), e.getMessage());
+		assertEquals(106_751_991L * 86_400_000L, ListeningEventService.parseDuration("106751991d"));
 	}
 }

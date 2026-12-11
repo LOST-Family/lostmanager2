@@ -138,10 +138,18 @@ public final class ListeningEventService {
 			throw new IllegalArgumentException("Unbekannte Einheit. Verwende: ms, s, m, h, d");
 		}
 
+		long zahl;
 		try {
-			return Long.parseLong(numPart.trim()) * multiplier;
+			zahl = Long.parseLong(numPart.trim());
 		} catch (final NumberFormatException e) {
 			throw new IllegalArgumentException("Ungültige Zahl: " + numPart);
+		}
+		try {
+			// Ohne multiplyExact lief z. B. "1000000000000d" still über und wurde zu einer
+			// beliebigen, auch negativen Dauer.
+			return Math.multiplyExact(zahl, multiplier);
+		} catch (final ArithmeticException e) {
+			throw new IllegalArgumentException("Zahl zu groß: " + numPart.trim());
 		}
 	}
 
