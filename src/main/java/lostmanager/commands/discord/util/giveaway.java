@@ -510,7 +510,7 @@ public class giveaway extends ListenerAdapter {
             }
         }
 
-        event.replyEmbeds(eb.build()).queue();
+        event.replyEmbeds(eb.build()).setEphemeral(true).queue();
     }
 
     private void handleList(SlashCommandInteractionEvent event) {
