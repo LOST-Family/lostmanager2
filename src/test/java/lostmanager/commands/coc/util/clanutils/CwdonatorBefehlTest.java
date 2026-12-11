@@ -347,4 +347,32 @@ class CwdonatorBefehlTest extends RollenBasis {
 		assertTrue(a.contains("aufgefüllt"), a);
 		assertTrue(a.length() <= 2000, "Discord-Grenze 2000 Zeichen: " + a.length());
 	}
+
+	@Test
+	void inDerCwlLostDerBefehlFuerDenVorbereitungstag() throws Exception {
+		grundlage();
+		API.put("/clans/" + CLAN1 + "/currentwar", "{\"state\":\"notInWar\"}");
+		// 15er-CWL, Kartenplätze mit Lücken (1–18): neu durchnummeriert 1..15
+		JSONArray m = new JSONArray();
+		int[] plaetze = { 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 15, 17, 18 };
+		for (int i = 0; i < plaetze.length; i++) {
+			String tag = "#RTC" + plaetze[i];
+			m.put(new JSONObject().put("tag", tag).put("name", "W" + (i + 1)).put("mapPosition", plaetze[i])
+					.put("townhallLevel", 16));
+			API.put("/players/" + tag, new JSONObject().put("warPreference", "in").toString());
+		}
+		API.put("/clans/" + CLAN1 + "/currentwar/leaguegroup", new JSONObject().put("state", "inWar")
+				.put("rounds", new JSONArray().put(new JSONObject().put("warTags", new JSONArray().put("#RTCWL1"))))
+				.toString());
+		API.put("/clanwarleagues/wars/#RTCWL1", new JSONObject().put("state", "preparation")
+				.put("clan", new JSONObject().put("tag", "#GEGNER").put("members", new JSONArray()))
+				.put("opponent", new JSONObject().put("tag", CLAN1).put("members", m)).toString());
+		String a = cwdonator(VIZE, "clan", CLAN1);
+		java.util.Map<String, String> s = spender(a);
+		assertEquals(List.of("1-7", "8-15"), new ArrayList<>(s.keySet()), a);
+		// Name W<n> = n-ter auf der Karte; „Nr.“ ist der neu durchnummerierte Platz
+		assertTrue(platz(s.get("1-7")) >= 8, a);
+		assertTrue(platz(s.get("8-15")) <= 7, a);
+		assertTrue(a.contains(s.get("1-7") + "(nicht verlinkt) (Nr. " + platz(s.get("1-7")) + ")"), a);
+	}
 }
