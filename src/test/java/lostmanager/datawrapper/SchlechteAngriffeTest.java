@@ -207,6 +207,29 @@ class SchlechteAngriffeTest {
 		assertTrue(letzteBearbeitung().contains("API nicht erreichbar"));
 	}
 
+	@Test
+	void cwBrauchtKeinenZweitenAbrufFuerDenClannamen() throws Exception {
+		// Wie 61871d0 bei verpassten Angriffen: /clans/{tag} fällt aus, /currentwar ist da.
+		// Vorher NPE in Clan.getNameAPI -> keine Meldung, keine Kickpunkte für schlechte Angriffe.
+		API.remove("/clans/#KTCLAN1");
+		spieler("#KTA", CLAN, "member");
+		API.put("/clans/#KTCLAN1/currentwar", cwKrieg("warEnded", KRIEG_ENDE, angreifer("#KTA", 0)).toString());
+		cwNachpruefen(sternEvent(-9210, ACTIONTYPE.STARFAILS_KICKPOINT, null, 0, 1), KRIEG_ENDE);
+		assertEquals(List.of("#KTA:1"), kpMitAnzahl());
+		assertTrue(letzteBearbeitung().startsWith("## Kriegsclan Clankrieg"), letzteBearbeitung());
+	}
+
+	@Test
+	void clannamenFuerMeldungskoepfeOhneApi() {
+		// Auch die Köpfe eigener Nachrichten (CW/CWL) holten den Namen per getNameAPI.
+		JSONObject seite = new JSONObject().put("tag", CLAN).put("name", "Aus dem Krieg");
+		assertEquals("Aus dem Krieg", ListeningEvent.clanName(new Clan(CLAN), seite));
+		assertEquals("Kriegsclan", ListeningEvent.clanName(new Clan(CLAN), null), "aus der API");
+		API.remove("/clans/#KTCLAN1");
+		assertEquals("Kriegsclan", ListeningEvent.clanName(new Clan(CLAN), new JSONObject()), "aus der Datenbank");
+		assertEquals("#KTUNBEK", ListeningEvent.clanName(new Clan("#KTUNBEK"), null), "zuletzt der Tag");
+	}
+
 	// ------------------------------------------------------------------ CWL
 
 	static JSONObject cwlKrieg(String state, JSONObject... mitglieder) {

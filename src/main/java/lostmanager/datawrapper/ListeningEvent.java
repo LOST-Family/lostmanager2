@@ -2973,6 +2973,31 @@ public class ListeningEvent {
 	}
 
 	/**
+	 * Clanname für Meldungsköpfe, ohne dass ein Ausfall von {@code /clans/{tag}} die
+	 * Meldung kippt: zuerst aus den schon vorliegenden Kriegsdaten, dann aus der API,
+	 * dann aus der Datenbank, zuletzt der Tag. {@link Clan#getNameAPI()} wirft bei
+	 * fehlender Antwort eine NullPointerException.
+	 *
+	 * @param kriegsSeite die eigene Seite aus den Kriegsdaten ({@code clan}), darf null sein
+	 */
+	static String clanName(Clan clan, org.json.JSONObject kriegsSeite) {
+		String name = kriegsSeite != null ? kriegsSeite.optString("name", "") : "";
+		if (!name.isEmpty()) {
+			return name;
+		}
+		try {
+			name = clan.getNameAPI();
+		} catch (final RuntimeException e) {
+			name = null;
+		}
+		if (name != null && !name.isEmpty()) {
+			return name;
+		}
+		String db = clan.getDisplayName();
+		return db != null ? db : clan.getTag();
+	}
+
+	/**
 	 * Eigene Nachricht für alle Nicht-Raid-Typen. Bei CW/CWL mit Kriegskopf wie die
 	 * anderen Kriegsmeldungen; Dauer 0 heißt: Ereignis am Ende.
 	 */
@@ -2986,11 +3011,11 @@ public class ListeningEvent {
 		String ende;
 		switch (type) {
 			case CW -> {
-				kopf = "## " + clan.getNameAPI() + " Clankrieg - ";
+				kopf = "## " + clanName(clan, null) + " Clankrieg - ";
 				ende = "**Krieg beendet.**";
 			}
 			case CWLDAY -> {
-				kopf = "## " + clan.getNameAPI() + " CWL - ";
+				kopf = "## " + clanName(clan, null) + " CWL - ";
 				ende = "**Kriegstag beendet.**";
 			}
 			case CS -> {
@@ -4314,7 +4339,9 @@ public class ListeningEvent {
 		int freeHits = getConfiguredFreeHits();
 
 		StringBuilder message = new StringBuilder();
-		message.append("## ").append(clan.getNameAPI())
+		// Name aus dem Krieg wie bei den verpassten Angriffen (61871d0): getNameAPI ist ein
+		// eigener Abruf, dessen Ausfall (NPE) Meldung und Kickpunkte kippte.
+		message.append("## ").append(clanName(clan, clanData))
 				.append(" Clankrieg – Schlechte Angriffe (").append(targetStars).append(" ★)\n");
 		if (freeHits > 0) {
 			message.append("-# Freie Fehlversuche pro Spieler in diesem Krieg: ").append(freeHits).append("\n");
