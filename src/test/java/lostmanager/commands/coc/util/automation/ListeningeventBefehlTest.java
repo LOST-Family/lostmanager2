@@ -35,14 +35,20 @@ class ListeningeventBefehlTest extends RollenBasis {
 	static final String MITGLIED = "9100000000000006001";
 	static final String VIZE1 = "9100000000000006002";
 	static final String VIZE2 = "9100000000000006003";
+	static final String ADMIN = "9100000000000006004";
 	static final String KANAL = "9100000000000006999";
 	/** Gültiger Tag nach Spielregeln (RollenBasis-Clans wie #RTCLAN1 lässt ClanTag.parse nicht durch). */
 	static final String EV_CLAN = "#2RQ8YLC0";
+	/** Zweiter Event-Clan, in dem VIZE1 nichts zu sagen hat. */
+	static final String EV_CLAN2 = "#2RQ8YLC2";
+	/** Nebenclan von EV_CLAN: zuständig ist der Hauptclan. */
+	static final String EV_NEBEN = "#2RQ8YLC8";
 
 	/** Antworten eines Aufrufs: Embed-Beschreibungen oder "MODAL:<Titel>". */
 	static final class Antwort {
 		final List<String> texte = new CopyOnWriteArrayList<>();
 		final CountDownLatch da = new CountDownLatch(1);
+		volatile boolean ephemeral;
 
 		String text() throws InterruptedException {
 			assertTrue(da.await(6, TimeUnit.SECONDS), "keine Antwort");
@@ -55,9 +61,39 @@ class ListeningeventBefehlTest extends RollenBasis {
 		user(MITGLIED, false);
 		user(VIZE1, false);
 		user(VIZE2, false);
+		user(ADMIN, true);
+		eventClansWeg();
+		lostmanager.dbutil.DBUtil.executeUpdate("INSERT INTO clans (tag, name, index) VALUES (?, 'Eventclan Eins', 901)", EV_CLAN);
+		lostmanager.dbutil.DBUtil.executeUpdate("INSERT INTO clans (tag, name, index) VALUES (?, 'Eventclan Zwei', 902)", EV_CLAN2);
+		lostmanager.dbutil.DBUtil.executeUpdate(
+				"INSERT INTO sideclans (clan_tag, name, belongs_to, index) VALUES (?, 'Eventclan Neben', ?, 903)", EV_NEBEN,
+				EV_CLAN);
 		spieler("#RTLE0001", MITGLIED, CLAN1, "member");
 		spieler("#RTLE0002", VIZE1, CLAN1, "coLeader");
 		spieler("#RTLE0003", VIZE2, CLAN2, "leader");
+		spieler("#RTLE0004", VIZE1, EV_CLAN, "coLeader");
+	}
+
+	@org.junit.jupiter.api.AfterEach
+	void eventClansWeg() {
+		for (String tag : new String[] { EV_CLAN, EV_CLAN2, EV_NEBEN }) {
+			lostmanager.dbutil.DBUtil.executeUpdate("DELETE FROM listening_events WHERE clan_tag = ?", tag);
+			lostmanager.dbutil.DBUtil.executeUpdate("DELETE FROM clan_members WHERE clan_tag = ?", tag);
+			lostmanager.dbutil.DBUtil.executeUpdate("DELETE FROM sideclans WHERE clan_tag = ?", tag);
+			lostmanager.dbutil.DBUtil.executeUpdate("DELETE FROM clans WHERE tag = ?", tag);
+		}
+	}
+
+	/** Gespeichertes Event direkt in der Tabelle (ohne Service: der baut die Scheduler neu auf). */
+	private static long eventIn(String clan) {
+		return lostmanager.dbutil.DBUtil.getValueFromSQL(
+				"INSERT INTO listening_events (clan_tag, listeningtype, listeningvalue, actiontype, channel_id, actionvalues) "
+						+ "VALUES (?, 'cw', 3600000, 'infomessage', ?, '[]'::jsonb) RETURNING id",
+				Long.class, clan, KANAL);
+	}
+
+	private static boolean gibtEs(long id) {
+		return ListeningEventService.exists(id);
 	}
 
 	private static void merke(Antwort a, String text) {
@@ -85,8 +121,19 @@ class ListeningeventBefehlTest extends RollenBasis {
 			when(ev.getOption(optionen[i])).thenReturn(o);
 		}
 		when(ev.replyEmbeds(any(MessageEmbed.class), any(MessageEmbed[].class))).thenAnswer(i -> {
-			merke(a, i.getArgument(0, MessageEmbed.class).getDescription());
-			return mock(ReplyCallbackAction.class);
+			String text = i.getArgument(0, MessageEmbed.class).getDescription();
+			// erst bei queue() als Antwort zählen - dann ist setEphemeral schon gesetzt
+			return mock(ReplyCallbackAction.class, inv -> {
+				String n = inv.getMethod().getName();
+				if (n.equals("setEphemeral")) {
+					a.ephemeral = Boolean.TRUE.equals(inv.getArgument(0));
+				}
+				if (n.equals("queue") && inv.getArguments().length == 0) {
+					merke(a, text);
+					return null;
+				}
+				return org.mockito.Answers.RETURNS_SELF.answer(inv);
+			});
 		});
 		when(ev.replyModal(any(Modal.class))).thenAnswer(i -> {
 			merke(a, "MODAL:" + i.getArgument(0, Modal.class).getTitle());
@@ -130,12 +177,67 @@ class ListeningeventBefehlTest extends RollenBasis {
 	}
 
 	@Test
-	void vizeIrgendeinesClansKommtDurchDieRechtepruefung() throws Exception {
-		// Stand 11.12.2026: der Slash-Befehl fragt nur „Vize in irgendeinem Clan“, die Website
-		// (ManagementApiHandler.pruefeRecht) fragt den Clan des Events. VIZE2 ist Anführer in
-		// CLAN2 und kommt für CLAN1 bis zur Eingabeprüfung. Im Bericht unter „Nur gemeldet“.
-		String antwort = add(VIZE2, EV_CLAN, "cw", "abc", "infomessage");
-		assertTrue(antwort.startsWith("Ungültiges Dauer-Format"), antwort);
+	void anlegenNurAlsVizeDesEventClans() throws Exception {
+		// Seit 11.12.2026 wie die Website (ManagementApiHandler.pruefeRecht): Vize des Clans,
+		// dem das Event gehört. VIZE2 ist Anführer in CLAN2 - für EV_CLAN reicht das nicht mehr.
+		Antwort a = lauf("add", VIZE2, "clan", EV_CLAN, "type", "cw", "duration", "abc", "actiontype",
+				"infomessage", "channel", KANAL);
+		String antwort = a.text();
+		assertTrue(antwort.contains("Vize-Anführer von Eventclan Eins (" + EV_CLAN + ")"), antwort);
+		assertTrue(a.ephemeral, "Absage nur für den Aufrufer");
+		assertFalse(antwort.contains("<@"), "keine Pings");
+		// VIZE1 ist Vize in EV_CLAN, aber nicht in EV_CLAN2
+		assertTrue(add(VIZE1, EV_CLAN2, "cw", "1h", "infomessage").contains("Vize-Anführer von Eventclan Zwei"));
+		// erlaubt: kommt an der Rechteprüfung vorbei bis zur Eingabeprüfung
+		assertTrue(add(VIZE1, EV_CLAN, "cw", "abc", "infomessage").startsWith("Ungültiges Dauer-Format"));
+		// Nebenclan: zuständig ist der Hauptclan
+		assertTrue(add(VIZE1, EV_NEBEN, "cw", "abc", "infomessage").startsWith("Ungültiges Dauer-Format"));
+		assertTrue(add(VIZE2, EV_NEBEN, "cw", "abc", "infomessage").contains("Vize-Anführer von Eventclan Neben"));
+		// Admins wie bisher überall
+		assertTrue(add(ADMIN, EV_CLAN2, "cw", "abc", "infomessage").startsWith("Ungültiges Dauer-Format"));
+		assertTrue(add(ADMIN, EV_NEBEN, "cw", "abc", "infomessage").startsWith("Ungültiges Dauer-Format"));
+	}
+
+	@Test
+	void loeschenNurAlsVizeDesEventClans() throws Exception {
+		long fremd = eventIn(EV_CLAN2);
+		long eigen = eventIn(EV_CLAN);
+		Antwort a = lauf("remove", VIZE1, "id", String.valueOf(fremd));
+		assertTrue(a.text().contains("Vize-Anführer von Eventclan Zwei"), a.texte.toString());
+		assertTrue(a.ephemeral);
+		assertTrue(gibtEs(fremd), "fremdes Event darf nicht gelöscht sein");
+		assertTrue(lauf("remove", VIZE2, "id", String.valueOf(eigen)).text().contains("Vize-Anführer von Eventclan Eins"));
+		assertTrue(gibtEs(eigen));
+		// Der erlaubte Weg löscht wirklich (Service baut die Scheduler neu auf) - hier nur die Regel selbst:
+		assertTrue(listeningevent.darfEventsVon(VIZE1, EV_CLAN));
+		assertTrue(listeningevent.darfEventsVon(VIZE1, EV_NEBEN));
+		assertFalse(listeningevent.darfEventsVon(VIZE1, EV_CLAN2));
+		assertTrue(listeningevent.darfEventsVon(ADMIN, EV_CLAN2));
+		assertFalse(listeningevent.darfEventsVon(MITGLIED, CLAN1));
+		assertFalse(listeningevent.darfEventsVon(VIZE1, "#2RQ8YLCU"), "unbekannter Clan: nur Admins");
+		assertTrue(listeningevent.darfEventsVon(ADMIN, "#2RQ8YLCU"));
+	}
+
+	@Test
+	void bearbeitenNurAlsVizeDesEventClansAuchBeimClanwechsel() throws Exception {
+		long fremd = eventIn(EV_CLAN2);
+		long eigen = eventIn(EV_CLAN);
+		// fremdes Event ändern
+		Antwort a = lauf("edit", VIZE1, "id", String.valueOf(fremd), "channel", "9100000000000006998");
+		assertTrue(a.text().contains("Vize-Anführer von Eventclan Zwei"), a.texte.toString());
+		assertTrue(a.ephemeral);
+		// eigenes Event in einen fremden Clan schieben
+		a = lauf("edit", VIZE1, "id", String.valueOf(eigen), "clan", EV_CLAN2);
+		assertTrue(a.text().contains("Vize-Anführer von Eventclan Zwei"), a.texte.toString());
+		// fremdes Event zu sich holen
+		a = lauf("edit", VIZE2, "id", String.valueOf(eigen), "clan", EV_CLAN2);
+		assertTrue(a.text().contains("Vize-Anführer von Eventclan Eins"), a.texte.toString());
+		assertEquals(EV_CLAN, new lostmanager.datawrapper.ListeningEvent(eigen).getClanTag(), "nichts geändert");
+		// erlaubt: kommt an der Rechteprüfung vorbei (ohne Änderung meldet die Bearbeitung selbst etwas)
+		String erlaubt = lauf("edit", VIZE1, "id", String.valueOf(eigen)).text();
+		assertFalse(erlaubt.contains("Vize-Anführer"), erlaubt);
+		String admin = lauf("edit", ADMIN, "id", String.valueOf(fremd)).text();
+		assertFalse(admin.contains("Vize-Anführer"), admin);
 	}
 
 	// ------------------------------------------------------------------ Anlegen

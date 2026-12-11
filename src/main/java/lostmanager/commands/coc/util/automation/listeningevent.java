@@ -96,6 +96,39 @@ public class listeningevent extends ListenerAdapter {
 		return PENDING_CREATIONS.remove(modalId.substring(prefix.length()));
 	}
 
+	/**
+	 * Ob {@code nutzerId} die Events von {@code clanTag} anlegen, ändern oder
+	 * löschen darf: Vize oder höher in genau diesem Clan (Nebenclans: im Hauptclan),
+	 * Admins immer - dieselbe Regel wie die Website
+	 * ({@code ManagementApiHandler.pruefeRecht}). Bis 11.12.2026 reichte hier „Vize
+	 * irgendeines Clans“, damit konnte der Vize von A die Kickpunkt-Events von B
+	 * ändern oder löschen.
+	 */
+	static boolean darfEventsVon(String nutzerId, String clanTag) {
+		if (clanTag == null || clanTag.isEmpty()) {
+			return new User(nutzerId).isAdmin();
+		}
+		User u = new User(nutzerId);
+		return u.isAdmin() || u.isColeaderOrHigherInClan(ListeningEventService.effectiveClanTag(clanTag));
+	}
+
+	/** Absage, wenn {@link #darfEventsVon} nein sagt (kurz, ohne Ping). */
+	static String keinRechtFuer(String clanTag) {
+		String name = null;
+		try {
+			name = clanTag == null ? null : new Clan(clanTag).getDisplayName();
+		} catch (Exception e) {
+			// nur für die Anzeige
+		}
+		String clan = clanTag == null ? "diesen Clan" : (name != null && !name.isEmpty() ? name + " (" + clanTag + ")" : clanTag);
+		return "Du musst mindestens Vize-Anführer von " + clan + " sein, um dessen Events zu verwalten.";
+	}
+
+	private static void verweigere(SlashCommandInteractionEvent event, String title, String text) {
+		event.replyEmbeds(MessageUtil.buildEmbed(title, text, MessageUtil.EmbedType.ERROR)).setEphemeral(true)
+				.queue();
+	}
+
 	@SuppressWarnings("null")
 	@Override
 	public void onSlashCommandInteraction(SlashCommandInteractionEvent event) {
@@ -172,6 +205,11 @@ public class listeningevent extends ListenerAdapter {
 					"'" + rawClantag + "' ist kein gültiger Clan-Tag.\n"
 							+ "Wähle den Clan aus der Autocomplete-Liste aus oder gib den Tag direkt an, z.B. `#2LU2V2LPU`.",
 					MessageUtil.EmbedType.ERROR)).queue();
+			return;
+		}
+
+		if (!darfEventsVon(event.getUser().getId(), clantag)) {
+			verweigere(event, title, keinRechtFuer(clantag));
 			return;
 		}
 
@@ -508,6 +546,10 @@ public class listeningevent extends ListenerAdapter {
 					MessageUtil.EmbedType.ERROR)).queue();
 			return;
 		}
+		if (!darfEventsVon(event.getUser().getId(), alt.clanTag)) {
+			verweigere(event, title, keinRechtFuer(alt.clanTag));
+			return;
+		}
 
 		ListeningEventBearbeitung.Aenderung a = new ListeningEventBearbeitung.Aenderung();
 		OptionMapping o;
@@ -517,6 +559,12 @@ public class listeningevent extends ListenerAdapter {
 				event.replyEmbeds(MessageUtil.buildEmbed(title, "'" + o.getAsString()
 						+ "' ist kein gültiger Clan-Tag.\nWähle den Clan aus der Autocomplete-Liste aus oder gib den Tag direkt an, z.B. `#2LU2V2LPU`.",
 						MessageUtil.EmbedType.ERROR)).queue();
+				return;
+			}
+			// Wechselt das Event den Clan, auch dort: sonst holt man ein fremdes Event zu sich
+			// oder schiebt eines in einen Clan, in dem man nichts zu sagen hat.
+			if (!a.clanTag.equals(alt.clanTag) && !darfEventsVon(event.getUser().getId(), a.clanTag)) {
+				verweigere(event, title, keinRechtFuer(a.clanTag));
 				return;
 			}
 		}
@@ -1016,19 +1064,26 @@ public class listeningevent extends ListenerAdapter {
 
 
 	private void handleRemove(SlashCommandInteractionEvent event, String title) {
-		event.deferReply().queue();
-
 		OptionMapping idOption = event.getOption("id");
 
 		if (idOption == null) {
-			event.getHook()
-					.editOriginalEmbeds(
-							MessageUtil.buildEmbed(title, "Die ID ist erforderlich!", MessageUtil.EmbedType.ERROR))
+			event.replyEmbeds(MessageUtil.buildEmbed(title, "Die ID ist erforderlich!", MessageUtil.EmbedType.ERROR))
 					.queue();
 			return;
 		}
 
 		long id = idOption.getAsLong();
+
+		// Vor dem deferReply prüfen, damit die Absage nur der Aufrufer sieht.
+		if (ListeningEventService.exists(id)) {
+			String clanTag = new ListeningEvent(id).getClanTag();
+			if (!darfEventsVon(event.getUser().getId(), clanTag)) {
+				verweigere(event, title, keinRechtFuer(clanTag));
+				return;
+			}
+		}
+
+		event.deferReply().queue();
 
 		ListeningEventService.Result ergebnis = ListeningEventService.delete(id);
 		if (!ergebnis.ok()) {
