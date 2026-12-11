@@ -43,6 +43,17 @@ public class checkreacts extends ListenerAdapter {
 	public void onSlashCommandInteraction(SlashCommandInteractionEvent event) {
 		if (!event.getName().equals("checkreacts"))
 			return;
+		// Seit 11.12.2026 nur Vize und höher, und nur für Nachrichten aus Kanälen, die der
+		// Aufrufer selbst lesen kann - der Bot liest mit Administratorrechten überall.
+		// Geprüft vor dem deferReply, damit die Absage nur der Aufrufer sieht.
+		OptionMapping linkVorab = event.getOption("message_link");
+		String verweigert = zugangVerweigert(event.getUser().getId(), event.getMember(),
+				linkVorab == null ? null : kanalAusLink(linkVorab.getAsString()));
+		if (verweigert != null) {
+			event.replyEmbeds(MessageUtil.buildEmbed("Check-Reacts", verweigert, MessageUtil.EmbedType.ERROR))
+					.setEphemeral(true).queue();
+			return;
+		}
 		event.deferReply().queue();
 
 		new Thread(() -> {
@@ -91,6 +102,23 @@ public class checkreacts extends ListenerAdapter {
 		String id = event.getComponentId();
 		if (!id.startsWith("cr_") && !id.equals("crping"))
 			return;
+
+		// Aktualisieren liest die Nachricht neu ein - gleiche Prüfung wie der Befehl.
+		if (!id.equals("crping")) {
+			String[] knopf = null;
+			try {
+				knopf = decodeButtonId(id);
+			} catch (Exception e) {
+				// meldet der Thread unten
+			}
+			String verweigert = zugangVerweigert(event.getUser().getId(), event.getMember(),
+					knopf != null && knopf.length > 1 ? knopf[1] : null);
+			if (verweigert != null) {
+				event.replyEmbeds(MessageUtil.buildEmbed("Check-Reacts", verweigert, MessageUtil.EmbedType.ERROR))
+						.setEphemeral(true).queue();
+				return;
+			}
+		}
 
 		event.deferEdit().queue();
 
@@ -179,6 +207,27 @@ public class checkreacts extends ListenerAdapter {
 			}
 
 		}, "CheckreactsRefresh-" + event.getUser().getId()).start();
+	}
+
+	/**
+	 * Absage für den Aufrufer oder null: Vize oder höher (wie die anderen
+	 * Vize-Befehle, {@link User#isColeaderOrHigher()}), und den Kanal der Nachricht
+	 * muss er selbst lesen können ({@link lostmanager.util.DiscordRechte#siehtKanal}).
+	 */
+	static String zugangVerweigert(String nutzerId, Member member, String kanalId) {
+		if (!new User(nutzerId).isColeaderOrHigher()) {
+			return "Du musst mindestens Vize-Anführer sein, um diesen Befehl ausführen zu können.";
+		}
+		return lostmanager.util.DiscordRechte.nachrichtVerweigert(member, kanalId);
+	}
+
+	/** Kanal-ID aus einem Nachrichtenlink (vorletzter Teil), null wenn keiner. */
+	static String kanalAusLink(String link) {
+		if (link == null) {
+			return null;
+		}
+		String[] teile = link.trim().split("/");
+		return teile.length < 2 ? null : teile[teile.length - 2];
 	}
 
 	@SuppressWarnings("null")
