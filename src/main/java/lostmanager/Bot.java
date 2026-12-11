@@ -66,6 +66,8 @@ import lostmanager.datawrapper.Clan;
 import lostmanager.datawrapper.ListeningEvent;
 import lostmanager.datawrapper.Player;
 import lostmanager.dbutil.DBUtil;
+import net.dv8tion.jda.api.Permission;
+import net.dv8tion.jda.api.interactions.commands.DefaultMemberPermissions;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
 import net.dv8tion.jda.api.entities.Activity;
@@ -369,6 +371,14 @@ public class Bot extends ListenerAdapter {
 									.addOptions(new OptionData(OptionType.STRING, "messageid",
 											"ID der Nachricht. Es werden alle neueren Nachrichten inkl. dieser gelöscht.",
 											false)),
+
+							// Phishing-Falle von Hand: 1 h Timeout + 30 min serverweit löschen (11.12.2026)
+							Commands.slash("spam",
+									"Markiert einen Account als Spammer: 1 h Timeout, Nachrichten der letzten 30 min löschen.")
+									.setDefaultPermissions(DefaultMemberPermissions.enabledFor(Permission.MODERATE_MEMBERS))
+									.addOption(OptionType.USER, "nutzer", "Der Account, der spammt", true)
+									.addOptions(new OptionData(OptionType.STRING, "grund",
+											"Grund (steht nur im Audit-Log)", false).setMaxLength(400)),
 
 							Commands.slash("reactionsrole",
 									"Gebe allen Benutzern, die mit einem bestimmten Emoji reagiert haben, eine Rolle")
@@ -836,6 +846,7 @@ public class Bot extends ListenerAdapter {
 		classes.add(new checkpoll());
 		classes.add(new setnick());
 		classes.add(new deletemessages());
+		classes.add(new lostmanager.commands.discord.admin.spam());
 		classes.add(new reactionsrole());
 		classes.add(new raidping());
 		classes.add(new transfermember());
