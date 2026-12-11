@@ -319,6 +319,15 @@ public class ListeningEvent {
 	}
 
 	public Long getTimestamp() {
+		return getTimestamp(System.currentTimeMillis());
+	}
+
+	/**
+	 * Wie {@link #getTimestamp()}, aber zu einem festen Zeitpunkt {@code jetzt} -
+	 * Test-Naht für Clanspiele und Saisonende, die sonst die Systemuhr lesen.
+	 * Kriegs-, CWL- und Raid-Zeiten kommen ohnehin aus der API.
+	 */
+	Long getTimestamp(long jetzt) {
 		if (timestamptofire == null) {
 			// Special case for "start" triggers (duration = -1)
 			if (getDurationUntilEnd() == -1) {
@@ -337,7 +346,7 @@ public class ListeningEvent {
 			Long endTimeMillis;
 			switch (type) {
 				case CS -> {
-                                    endTimeMillis = c.getCGEndTimeMillis();
+                                    endTimeMillis = c.getCGEndTimeMillis(jetzt);
                                     if (endTimeMillis != null) {
                                         timestamptofire = endTimeMillis - getDurationUntilEnd();
                                     }
@@ -370,7 +379,8 @@ public class ListeningEvent {
                         }
 				case SEASONEND -> {
                                     // Season = calendar month, same definition the /wins command uses
-                                    endTimeMillis = lostmanager.util.SeasonUtil.fetchSeasonEndTime().getTime();
+                                    endTimeMillis = lostmanager.util.SeasonUtil.seasonEnd(java.time.YearMonth
+                                            .from(Instant.ofEpochMilli(jetzt).atOffset(ZoneOffset.UTC))).getTime();
                                     timestamptofire = endTimeMillis - getDurationUntilEnd();
                         }
 				case FIXTIMEINTERVAL -> timestamptofire = getDurationUntilEnd();

@@ -402,8 +402,13 @@ public class Clan {
 
 	// hardcoded since no api data
 	public Long getCGEndTimeMillis() {
+		return getCGEndTimeMillis(System.currentTimeMillis());
+	}
+
+	/** Wie {@link #getCGEndTimeMillis()}, zu einem festen Zeitpunkt (Test-Naht). */
+	public Long getCGEndTimeMillis(long jetzt) {
 		if (CGEndTimeMillis == null) {
-			return cgEndeNaechstes(ZonedDateTime.now(ZoneId.systemDefault()));
+			return cgEndeNaechstes(Instant.ofEpochMilli(jetzt).atZone(ZoneId.systemDefault()));
 		}
 		return CGEndTimeMillis;
 	}
