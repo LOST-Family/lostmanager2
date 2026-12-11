@@ -88,6 +88,26 @@ class WinsBefehlTest extends RollenBasis {
 	}
 
 	@Test
+	void clanlisteMitVielenMitgliedernBleibtImEmbed() throws Exception {
+		user(NUTZER, false);
+		// clan_members wird nur per Befehl gepflegt (Austritte bemerkt der Bot nicht): der
+		// Bestand eines Clans kann deutlich über 50 liegen.
+		for (int i = 0; i < 120; i++) {
+			String tag = "#RTWINSLANG" + i;
+			DBUtil.executeUpdate("INSERT INTO players (coc_tag, discord_id, name) VALUES (?, ?, ?)", tag, NUTZER,
+					"Ein_recht_langer_Name" + i);
+			DBUtil.executeUpdate("INSERT INTO clan_members (player_tag, clan_tag, clan_role) VALUES (?, ?, 'member')",
+					tag, CLAN1);
+			monatsanfang(tag, 1000, 1000 + i);
+		}
+		String a = wins("clan", CLAN1, "season", AKTUELL);
+		assertFalse(a.contains("Fehler aufgetreten"), a);
+		assertTrue(a.length() <= 4096, "Embed-Grenze: " + a.length());
+		assertTrue(a.contains("1. Ein\\_recht\\_langer\\_Name119"), "meiste Wins zuerst: " + a);
+		assertTrue(a.contains(" weitere"), "gekürzt mit Hinweis: " + a);
+	}
+
+	@Test
 	void clanOhneMitglieder() throws Exception {
 		user(NUTZER, false);
 		String a = wins("clan", CLAN2, "season", AKTUELL);
