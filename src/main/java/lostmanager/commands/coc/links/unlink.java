@@ -44,7 +44,11 @@ public class unlink extends ListenerAdapter {
 				return;
 			}
 
-			String tag = tagOption.getAsString().toUpperCase().replace("O", "0");
+			String tag = tagOption.getAsString().trim().toUpperCase().replace("O", "0");
+			// Wie /link: ohne „#“ fand /unlink den Account nie und meldete „bereits nicht mehr verknüpft“.
+			if (!tag.startsWith("#")) {
+				tag = "#" + tag;
+			}
 			Player p = new Player(tag);
 
 			if (p.IsLinked()) {
