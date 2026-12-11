@@ -42,10 +42,13 @@ public class PhishTrap extends ListenerAdapter {
 	private static final String TRAP_CHANNEL_ID = resolveTrapChannelId();
 
 	/** How long the account is muted after it walked into the trap. */
-	private static final Duration TIMEOUT_DURATION = Duration.ofHours(1);
+	public static final Duration TIMEOUT_DURATION = Duration.ofHours(1);
 
 	/** How far back the message sweep reaches. */
-	private static final Duration DELETE_WINDOW = Duration.ofMinutes(30);
+	public static final Duration DELETE_WINDOW = Duration.ofMinutes(30);
+
+	private static final String TRAP_LOG_PREFIX = "Phishing trap";
+	private static final String TRAP_TIMEOUT_REASON = "Phishing-Schutz: Nachricht im Trap-Channel";
 
 	/**
 	 * Upper bound of messages read per channel. A channel that saw more than this
@@ -90,13 +93,13 @@ public class PhishTrap extends ListenerAdapter {
 
 		Member member = event.getMember();
 		if (member != null) {
-			timeout(member);
+			timeout(member, TRAP_TIMEOUT_REASON, TRAP_LOG_PREFIX);
 		} else {
-			guild.retrieveMemberById(userId).queue(this::timeout,
+			guild.retrieveMemberById(userId).queue(m -> timeout(m, TRAP_TIMEOUT_REASON, TRAP_LOG_PREFIX),
 					_ -> System.err.println("Phishing trap: member " + userId + " could not be retrieved for timeout"));
 		}
 
-		purgeRecentMessages(guild, userId);
+		purgeRecentMessages(guild, userId, TRAP_LOG_PREFIX);
 	}
 
 	/**
@@ -125,27 +128,47 @@ public class PhishTrap extends ListenerAdapter {
 		return lastTriggered.putIfAbsent(userId, now) == null;
 	}
 
+	/**
+	 * Mutes the member for {@link #TIMEOUT_DURATION}. Shared with the /spam command,
+	 * which triggers the same reaction by hand.
+	 *
+	 * @param reason    audit log reason (at most 512 characters, cut otherwise)
+	 * @param logPrefix start of every journal line, e.g. "Phishing trap"
+	 * @return completes with true once the mute is in place, false if it was not
+	 *         possible (missing permission, member outranks the bot, request failed);
+	 *         never completes exceptionally
+	 */
 	@SuppressWarnings("null")
-	private void timeout(Member member) {
+	public static CompletableFuture<Boolean> timeout(Member member, String reason, String logPrefix) {
 		Member self = member.getGuild().getSelfMember();
 		String name = member.getUser().getName();
 
 		if (!self.hasPermission(Permission.MODERATE_MEMBERS)) {
-			System.err.println("Phishing trap: missing MODERATE_MEMBERS permission, " + name + " was not muted");
-			return;
+			System.err.println(logPrefix + ": missing MODERATE_MEMBERS permission, " + name + " was not muted");
+			return CompletableFuture.completedFuture(false);
 		}
 
 		// Members above the bot and administrators cannot be muted at all; their
 		// messages are still deleted below.
 		if (!self.canInteract(member)) {
-			System.err.println("Phishing trap: " + name + " outranks the bot and was not muted");
-			return;
+			System.err.println(logPrefix + ": " + name + " outranks the bot and was not muted");
+			return CompletableFuture.completedFuture(false);
 		}
 
-		member.timeoutFor(TIMEOUT_DURATION).reason("Phishing-Schutz: Nachricht im Trap-Channel")
-				.queue(_ -> System.out.println("Phishing trap: muted " + name + " for " + TIMEOUT_DURATION.toHours()
-						+ "h"), error -> System.err
-								.println("Phishing trap: muting " + name + " failed - " + error.getMessage()));
+		String auditReason = reason.length() > 512 ? reason.substring(0, 512) : reason;
+		CompletableFuture<Boolean> result = new CompletableFuture<>();
+		member.timeoutFor(TIMEOUT_DURATION).reason(auditReason).queue(_ -> {
+			System.out.println(logPrefix + ": muted " + name + " for " + TIMEOUT_DURATION.toHours() + "h");
+			result.complete(true);
+		}, error -> {
+			System.err.println(logPrefix + ": muting " + name + " failed - " + error.getMessage());
+			result.complete(false);
+		});
+		return result;
+	}
+
+	/** Outcome of a sweep, for the /spam reply. */
+	public record SweepResult(int deleted, int failed, int unreachableChannels) {
 	}
 
 	/**
@@ -154,11 +177,12 @@ public class PhishTrap extends ListenerAdapter {
 	 * channel by channel.
 	 */
 	@SuppressWarnings("null")
-	private void purgeRecentMessages(Guild guild, long userId) {
+	public static CompletableFuture<SweepResult> purgeRecentMessages(Guild guild, long userId, String logPrefix) {
 		OffsetDateTime cutoff = OffsetDateTime.now().minus(DELETE_WINDOW);
 		long cutoffSnowflake = TimeUtil.getDiscordTimestamp(System.currentTimeMillis() - DELETE_WINDOW.toMillis());
 		Member self = guild.getSelfMember();
 		AtomicInteger deleted = new AtomicInteger();
+		AtomicInteger failed = new AtomicInteger();
 		List<CompletableFuture<Void>> sweeps = new ArrayList<>();
 		int unreachable = 0;
 
@@ -178,17 +202,27 @@ public class PhishTrap extends ListenerAdapter {
 
 			sweeps.add(channel.getIterableHistory()
 					.takeUntilAsync(HISTORY_SCAN_LIMIT, message -> message.getTimeCreated().isBefore(cutoff))
-					.thenAccept(history -> {
+					.thenCompose(history -> {
 						List<Message> spam = history.stream()
 								.filter(message -> message.getAuthor().getIdLong() == userId).toList();
 						if (spam.isEmpty()) {
-							return;
+							return CompletableFuture.<Void>completedFuture(null);
 						}
 
-						channel.purgeMessages(spam);
-						deleted.addAndGet(spam.size());
+						// Wait for the deletes themselves, so the count only holds what is gone.
+						return CompletableFuture.allOf(channel.purgeMessages(spam).toArray(CompletableFuture[]::new))
+								.handle((_, error) -> {
+									if (error == null) {
+										deleted.addAndGet(spam.size());
+									} else {
+										failed.addAndGet(spam.size());
+										System.err.println(logPrefix + ": deleting in #" + channel.getName()
+												+ " failed - " + error.getMessage());
+									}
+									return null;
+								});
 					}).exceptionally(error -> {
-						System.err.println("Phishing trap: reading #" + channel.getName() + " failed - "
+						System.err.println(logPrefix + ": reading #" + channel.getName() + " failed - "
 								+ error.getMessage());
 						return null;
 					}));
@@ -196,12 +230,16 @@ public class PhishTrap extends ListenerAdapter {
 
 		// Channels the bot may not clean are worth naming: without them the sweep
 		// silently leaves spam behind.
+		int unreachableChannels = unreachable;
 		String skipped = unreachable == 0 ? ""
 				: " (" + unreachable + " channel(s) skipped, missing view/history/manage permission)";
 
-		CompletableFuture.allOf(sweeps.toArray(CompletableFuture[]::new)).whenComplete((_, _) -> System.out
-				.println("Phishing trap: deleted " + deleted.get() + " message(s) of " + userId + " from the last "
-						+ DELETE_WINDOW.toMinutes() + " minutes" + skipped));
+		return CompletableFuture.allOf(sweeps.toArray(CompletableFuture[]::new)).handle((_, _) -> {
+			System.out.println(logPrefix + ": deleted " + deleted.get() + " message(s) of " + userId
+					+ " from the last " + DELETE_WINDOW.toMinutes() + " minutes" + skipped
+					+ (failed.get() > 0 ? " (" + failed.get() + " could not be deleted)" : ""));
+			return new SweepResult(deleted.get(), failed.get(), unreachableChannels);
+		});
 	}
 
 	/**
@@ -209,7 +247,7 @@ public class PhishTrap extends ListenerAdapter {
 	 * threads are not cached and therefore out of reach, but nothing is archived
 	 * within half an hour of the last message in it.
 	 */
-	private List<GuildMessageChannel> collectMessageChannels(Guild guild) {
+	private static List<GuildMessageChannel> collectMessageChannels(Guild guild) {
 		Map<Long, GuildMessageChannel> channels = new LinkedHashMap<>();
 
 		for (GuildChannel channel : guild.getChannels()) {
