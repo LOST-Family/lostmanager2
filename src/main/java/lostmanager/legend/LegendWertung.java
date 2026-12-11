@@ -81,7 +81,8 @@ public final class LegendWertung {
 	static final LegendRegeln.Bonus BONUS = LegendRegeln.Bonus.aus(env("PERFECTDAY_BONUS_STUFEN", ""),
 			env("PERFECTDAY_BONUS_AB", ""));
 	static final YearMonth ERSTER_HUNT = YearMonth.parse(env("TROPHYHUNT_ERSTER_MONAT", "2026-11"));
-	static final boolean TROCKEN = "1".equals(env("LEGEND_TROCKEN", ""));
+	// Nicht final: Test-Naht (LegendTaktTest schaltet den Trockenlauf um); im Betrieb nur aus der Umgebung.
+	static volatile boolean TROCKEN = "1".equals(env("LEGEND_TROCKEN", ""));
 	static final boolean AUS = "1".equals(env("LEGEND_AUS", ""));
 
 	static final ZoneId BERLIN = ZoneId.of("Europe/Berlin");
