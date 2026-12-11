@@ -44,9 +44,10 @@ import net.dv8tion.jda.api.utils.cache.SortedSnowflakeCacheView;
  */
 class PhishTrapFalleTest {
 
-	/** Standard-Fallenkanal (ohne PHISH_TRAP_CHANNEL_ID in der Testumgebung). */
-	static final String FALLE = "1543271724051595396";
-	static final long FALLE_LONG = Long.parseLong(FALLE);
+	/** Fallenkanal wie in PhishTrap: PHISH_TRAP_CHANNEL_ID, sonst der feste Standard. */
+	static final String FALLE = System.getenv("PHISH_TRAP_CHANNEL_ID") != null
+			&& !System.getenv("PHISH_TRAP_CHANNEL_ID").isEmpty() ? System.getenv("PHISH_TRAP_CHANNEL_ID")
+					: "1543271724051595396";
 
 	/** Jeder Test bekommt eigene Nutzer-IDs – die Abklingsperre ist statisch. */
 	static final AtomicLong NAECHSTE_ID = new AtomicLong(9200000000000000000L);
