@@ -382,9 +382,7 @@ public class missinghits extends ListenerAdapter {
                     }
                 }
 
-                String sql = "SELECT data::text::integer FROM achievement_data WHERE player_tag = ? AND type = 'CLANGAMES_POINTS' AND time = ? ORDER BY time LIMIT 1";
-                Integer pointsStart = DBUtil.getValueFromSQL(sql, Integer.class, player.getTag(),
-                        java.sql.Timestamp.from(gamesStart.toInstant()));
+                Integer pointsStart = clanGamesStartwert(player.getTag(), gamesStart);
 
                 if (pointsStart != null) {
                     int earned = currentPoints - pointsStart;
@@ -399,6 +397,23 @@ public class missinghits extends ListenerAdapter {
                 /* ignore */ }
         }
         return "";
+    }
+
+    /**
+     * Startwert „Games Champion“ für die Clan Games ab {@code gamesStart}. Vorher wurde nur
+     * ein Schnappschuss GENAU zum Start (22. 07:00) gesucht. Den gibt es aber nicht, wenn
+     * der Bot über den Start neu gestartet wurde oder jemand während der Spiele dazukam –
+     * dann trägt {@code Bot.backfillClanGamesBaselines} ihn mit der Uhrzeit des Nachtrags
+     * ein, und /missinghits zeigte für diese Spieler die Clan Games nie an. Jetzt wie beim
+     * Clan-Games-Event ({@code ListeningEvent.getClanGamesBaseline}): der früheste
+     * Schnappschuss ab dem Ende der vorigen Spiele bis zum Ende dieser.
+     */
+    static Integer clanGamesStartwert(String playerTag, ZonedDateTime gamesStart) {
+        lostmanager.util.ClanGamesWindow fenster = lostmanager.util.ClanGamesWindow
+                .forMonth(java.time.YearMonth.from(gamesStart));
+        return DBUtil.getValueFromSQL("SELECT data::text::integer FROM achievement_data WHERE player_tag = ? "
+                + "AND type = 'CLANGAMES_POINTS' AND time >= ? AND time < ? ORDER BY time ASC LIMIT 1",
+                Integer.class, playerTag, fenster.getBaselineLookupStart(), fenster.getEndTimestamp());
     }
 
     /**
