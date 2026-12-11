@@ -9,6 +9,7 @@ import lostmanager.datawrapper.User;
 import lostmanager.util.LangeListe;
 import lostmanager.util.MessageUtil;
 import net.dv8tion.jda.api.entities.Guild;
+import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.MessageReaction;
 import net.dv8tion.jda.api.entities.Role;
 import net.dv8tion.jda.api.entities.channel.unions.MessageChannelUnion;
@@ -26,18 +27,20 @@ public class reactionsrole extends ListenerAdapter {
 	public void onSlashCommandInteraction(SlashCommandInteractionEvent event) {
 		if (!event.getName().equals("reactionsrole"))
 			return;
+
+		// Rechte vor dem deferReply, damit die Absage nur der Aufrufer sieht.
+		String verweigert = zugangVerweigert(event.getUser().getId(), event.getMember(),
+				event.getOption("role") == null ? null : event.getOption("role").getAsRole(),
+				event.getGuild() == null ? null : event.getGuild().getSelfMember());
+		if (verweigert != null) {
+			event.replyEmbeds(MessageUtil.buildEmbed("Reactions-Role", verweigert, MessageUtil.EmbedType.ERROR))
+					.setEphemeral(true).queue();
+			return;
+		}
 		event.deferReply().queue();
 
 		new Thread(() -> {
 			String title = "Reactions-Role";
-
-			User userexecuted = new User(event.getUser().getId());
-			if (!userexecuted.isAdmin()) {
-				event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
-						"Du musst Admin sein, um diesen Befehl ausführen zu können.", MessageUtil.EmbedType.ERROR))
-						.queue();
-				return;
-			}
 
 			OptionMapping messagelinkOption = event.getOption("messagelink");
 			OptionMapping emojiOption = event.getOption("emoji");
@@ -176,6 +179,22 @@ public class reactionsrole extends ListenerAdapter {
 
 		}, "ReactionsroleCommand-" + event.getUser().getId()).start();
 
+	}
+
+	/**
+	 * Absage oder null: Admin im Bot (wie bisher) und - seit 11.12.2026 - nur Rollen,
+	 * die der Aufrufer in Discord selbst vergeben dürfte („Rollen verwalten“, Rolle
+	 * unter seiner höchsten). Vorher konnte ein DB-Admin ohne Discord-Recht jede Rolle
+	 * unter der des Bots vergeben, auch an sich selbst.
+	 */
+	static String zugangVerweigert(String nutzerId, Member member, Role rolle, Member bot) {
+		if (!new User(nutzerId).isAdmin()) {
+			return "Du musst Admin sein, um diesen Befehl ausführen zu können.";
+		}
+		if (rolle == null) {
+			return null; // fehlende Pflichtangabe meldet der Befehl selbst
+		}
+		return lostmanager.util.DiscordRechte.rolleVerweigert(member, rolle, bot);
 	}
 
 	/**

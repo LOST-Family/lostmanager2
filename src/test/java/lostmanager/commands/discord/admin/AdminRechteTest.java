@@ -160,10 +160,172 @@ class AdminRechteTest extends RollenBasis {
 	@Test
 	void reactionsroleAdminMitKaputtemLinkAntwortet() throws Exception {
 		Lauf l = befehl("reactionsrole", ADMIN, "messagelink", "123456789012345679", "emoji", "✅");
-		rolleOption(l, "role", rollen.get(ROLLE_MEMBER_1));
+		Role r = rollen.get(ROLLE_MEMBER_1);
+		rolleOption(l, "role", r);
+		darfVergeben(l, ADMIN, true, r);
 		new reactionsrole().onSlashCommandInteraction(l.event);
 		assertTrue(warte(l).contains("Ungültiger Message-Link"));
+		assertTrue(l.aufgeschoben, "Rechte passen: weiter bis zur Link-Prüfung");
 		assertTrue(rollenAenderungen.isEmpty());
+	}
+
+	// ------------------------------- /reactionsrole: nur Rollen, die man selbst vergeben dürfte (11.12.2026)
+
+	/**
+	 * Discord-Mitglied für den Aufrufer: „Rollen verwalten“ ja/nein, die übergebenen Rollen
+	 * liegen unter seiner höchsten. Der Bot selbst kann alle Testrollen vergeben.
+	 */
+	net.dv8tion.jda.api.entities.Member darfVergeben(Lauf l, String userId, boolean rollenVerwalten,
+			Role... unterMir) {
+		net.dv8tion.jda.api.entities.Member m = mitglied(userId);
+		when(m.getGuild()).thenReturn(guild);
+		when(m.hasPermission(net.dv8tion.jda.api.Permission.MANAGE_ROLES)).thenReturn(rollenVerwalten);
+		for (Role r : unterMir) {
+			when(m.canInteract(r)).thenReturn(true);
+		}
+		when(l.event.getMember()).thenReturn(m);
+		net.dv8tion.jda.api.entities.Member bot = mock(net.dv8tion.jda.api.entities.Member.class);
+		when(bot.canInteract(any(Role.class))).thenReturn(true);
+		when(guild.getSelfMember()).thenReturn(bot);
+		return m;
+	}
+
+	Lauf reactionsrole(String userId, Role r) {
+		Lauf l = befehl("reactionsrole", userId, "messagelink",
+				"https://discord.com/channels/1/123456789012345678/123456789012345679", "emoji", "✅");
+		rolleOption(l, "role", r);
+		return l;
+	}
+
+	/** Abgewiesen: ephemeral, vor dem deferReply, keine Rolle, keine Nachricht gelesen. */
+	void abgewiesen(Lauf l, String erwartet) throws Exception {
+		new reactionsrole().onSlashCommandInteraction(l.event);
+		String antwort = warte(l);
+		assertTrue(antwort.contains(erwartet), antwort);
+		assertTrue(l.ephemeral, "Absage nur für den Aufrufer");
+		assertFalse(l.aufgeschoben);
+		assertFalse(antwort.contains("<@") && !antwort.contains("<@&"), "keine Nutzer-Pings");
+		Thread.sleep(150);
+		assertTrue(rollenAenderungen.isEmpty());
+	}
+
+	@Test
+	void reactionsroleOhneRechtRollenVerwalten() throws Exception {
+		Lauf l = reactionsrole(ADMIN, rollen.get(ROLLE_MEMBER_1));
+		darfVergeben(l, ADMIN, false, rollen.get(ROLLE_MEMBER_1));
+		abgewiesen(l, "Rollen verwalten");
+	}
+
+	@Test
+	void reactionsroleRolleUeberDerEigenenHoechsten() throws Exception {
+		Role hoch = rollen.get(ROLLE_ELDER_1);
+		Lauf l = reactionsrole(ADMIN, hoch);
+		darfVergeben(l, ADMIN, true, rollen.get(ROLLE_MEMBER_1)); // nur die niedrigere
+		abgewiesen(l, "liegt nicht unter deiner höchsten Rolle");
+		assertTrue(l.antworten.get(0).contains("<@&" + ROLLE_ELDER_1 + ">"), "Rolle genannt");
+	}
+
+	@Test
+	void reactionsroleEveryoneUndVerwalteteRollen() throws Exception {
+		Role jeder = rollen.get(ROLLE_MEMBER_1);
+		when(jeder.isPublicRole()).thenReturn(true);
+		Lauf l = reactionsrole(ADMIN, jeder);
+		darfVergeben(l, ADMIN, true, jeder);
+		abgewiesen(l, "kann niemand von Hand vergeben");
+
+		Role integration = rollen.get(ROLLE_MEMBER_2);
+		when(integration.isManaged()).thenReturn(true);
+		l = reactionsrole(ADMIN, integration);
+		darfVergeben(l, ADMIN, true, integration);
+		abgewiesen(l, "kann niemand von Hand vergeben");
+	}
+
+	@Test
+	void reactionsroleBotKannDieRolleNichtVergeben() throws Exception {
+		Role r = rollen.get(ROLLE_MEMBER_1);
+		Lauf l = reactionsrole(ADMIN, r);
+		darfVergeben(l, ADMIN, true, r);
+		net.dv8tion.jda.api.entities.Member bot = mock(net.dv8tion.jda.api.entities.Member.class);
+		when(guild.getSelfMember()).thenReturn(bot); // canInteract = false
+		abgewiesen(l, "Der Bot kann die Rolle");
+	}
+
+	@Test
+	void reactionsroleOhneServerMitglied() throws Exception {
+		Lauf l = reactionsrole(ADMIN, rollen.get(ROLLE_MEMBER_1)); // getMember() == null (z. B. DM)
+		abgewiesen(l, "nur auf dem Server");
+	}
+
+	@Test
+	void reactionsroleDiscordRechtOhneBotAdminReichtNicht() throws Exception {
+		// Wer in Discord Rollen verwalten darf, aber im Bot kein Admin ist, bleibt draußen (wie bisher).
+		Role r = rollen.get(ROLLE_MEMBER_1);
+		Lauf l = reactionsrole(VIZE, r);
+		darfVergeben(l, VIZE, true, r);
+		abgewiesen(l, "Admin sein");
+	}
+
+	@Test
+	void reactionsroleErlaubteRolleVergibt() throws Exception {
+		Role r = rollen.get(ROLLE_MEMBER_1);
+		Lauf l = reactionsrole(ADMIN, r);
+		darfVergeben(l, ADMIN, true, r);
+		// Nachricht mit einer ✅-Reaktion von einem Nutzer, der die Rolle noch nicht hat
+		net.dv8tion.jda.api.entities.channel.concrete.TextChannel tk = mock(
+				net.dv8tion.jda.api.entities.channel.concrete.TextChannel.class,
+				withSettings().extraInterfaces(MessageChannelUnion.class));
+		when(lostmanager.Bot.getJda().getTextChannelById("123456789012345678")).thenReturn(tk);
+		Message nachricht = mock(Message.class);
+		net.dv8tion.jda.api.entities.MessageReaction reaktion = mock(net.dv8tion.jda.api.entities.MessageReaction.class);
+		when(reaktion.getEmoji()).thenReturn(net.dv8tion.jda.api.entities.emoji.Emoji.fromFormatted("✅"));
+		net.dv8tion.jda.api.entities.User nutzer = mock(net.dv8tion.jda.api.entities.User.class);
+		when(nutzer.getId()).thenReturn("9100000000000000077");
+		net.dv8tion.jda.api.requests.restaction.pagination.ReactionPaginationAction seiten = mock(
+				net.dv8tion.jda.api.requests.restaction.pagination.ReactionPaginationAction.class);
+		when(seiten.takeAsync(anyInt())).thenReturn(CompletableFuture.completedFuture(List.of(nutzer)));
+		when(reaktion.retrieveUsers()).thenReturn(seiten);
+		when(nachricht.getReactions()).thenReturn(List.of(reaktion));
+		@SuppressWarnings("unchecked")
+		RestAction<Message> holen = mock(RestAction.class);
+		doAnswer(i -> {
+			java.util.function.Consumer<Message> ok = i.getArgument(0);
+			ok.accept(nachricht);
+			return null;
+		}).when(holen).queue(any(), any());
+		when(((MessageChannelUnion) tk).retrieveMessageById("123456789012345679")).thenReturn(holen);
+		net.dv8tion.jda.api.entities.Member empfaenger = mitglied("9100000000000000077");
+		when(empfaenger.getAsMention()).thenReturn("<@9100000000000000077>");
+		@SuppressWarnings("unchecked")
+		net.dv8tion.jda.api.requests.restaction.CacheRestAction<net.dv8tion.jda.api.entities.Member> mHolen = mock(
+				net.dv8tion.jda.api.requests.restaction.CacheRestAction.class);
+		doAnswer(i -> {
+			java.util.function.Consumer<net.dv8tion.jda.api.entities.Member> ok = i.getArgument(0);
+			ok.accept(empfaenger);
+			return null;
+		}).when(mHolen).queue(any(), any());
+		when(guild.retrieveMember(nutzer)).thenReturn(mHolen);
+		when(r.getGuild()).thenReturn(guild);
+		// queue(ok, fehler) statt queue(): Vergabe hier selbst aufschreiben
+		@SuppressWarnings("unchecked")
+		net.dv8tion.jda.api.requests.restaction.AuditableRestAction<Void> vergeben = mock(
+				net.dv8tion.jda.api.requests.restaction.AuditableRestAction.class);
+		doAnswer(i -> {
+			rollenAenderungen.add("+ " + empfaenger.getId() + " " + r.getId());
+			java.util.function.Consumer<Void> ok = i.getArgument(0);
+			ok.accept(null);
+			return null;
+		}).when(vergeben).queue(any(), any());
+		when(guild.addRoleToMember(empfaenger, r)).thenReturn(vergeben);
+
+		new reactionsrole().onSlashCommandInteraction(l.event);
+		for (int i = 0; i < 100 && rollenAenderungen.isEmpty(); i++) {
+			Thread.sleep(50);
+		}
+		assertFalse(l.ephemeral);
+		assertTrue(l.aufgeschoben);
+		assertEquals(List.of("+ 9100000000000000077 " + ROLLE_MEMBER_1), rollenAenderungen);
+		Thread.sleep(100);
+		assertTrue(warte(l).contains("Rolle vergeben an (1)"), l.antworten.toString());
 	}
 
 	@Test
