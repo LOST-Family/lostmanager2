@@ -70,7 +70,7 @@ public class missinghits extends ListenerAdapter {
                             boolean playerHasMissing = false;
 
                             Set<String> clansToCheck = new java.util.LinkedHashSet<>();
-                            Clan apiClan = player.getClanAPI();
+                            Clan apiClan = clanAusApi(player);
                             if (apiClan != null)
                                 clansToCheck.add(apiClan.getTag());
                             Clan dbClan = player.getClanDB();
@@ -153,6 +153,21 @@ public class missinghits extends ListenerAdapter {
                 e.printStackTrace();
             }
         }, "MissingHits-" + event.getUser().getId()).start();
+    }
+
+    /**
+     * Clan laut Spielerprofil, null wenn das Profil nicht abrufbar ist (404 nach Sperre/
+     * Löschung, API-Pause). getClanAPI warf dann eine NPE (new JSONObject(null)); die
+     * kippte den ganzen Bericht aller Accounts auf „Ein Fehler ist aufgetreten“ – und bei
+     * API-Ausfall kam der Hinweis aus {@link #antwort} nie zum Zug. Geprüft wird dann
+     * über den Clan aus der Datenbank und alle LOST-Clans weiter.
+     */
+    static Clan clanAusApi(Player player) {
+        try {
+            return player.getClanAPI();
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private static boolean tagsMatch(String t1, String t2) {

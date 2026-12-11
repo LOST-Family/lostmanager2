@@ -171,4 +171,20 @@ class MissinghitsBefehlTest extends RollenBasis {
 		String a = missinghits(NUTZER);
 		assertTrue(a.contains("keine fehlenden Angriffe"), a);
 	}
+
+	@Test
+	void profilNichtAbrufbarKipptNichtDenGanzenBericht() throws Exception {
+		user(NUTZER, false);
+		spieler("#RTMH1", NUTZER, CLAN1, "member");
+		spieler("#RTMH2", NUTZER, CLAN1, "member");
+		// #RTMH2 hat kein Profil (404: gesperrt, gelöscht, Tag falsch). Vorher warf
+		// getClanAPI eine NPE und der ganze Befehl meldete nur „Ein Fehler ist aufgetreten“.
+		spielerApi("#RTMH1", CLAN1);
+		cw(CLAN1, "inWar", mitglied("#RTMH1", 0), mitglied("#RTMH2", 1));
+		String a = missinghits(NUTZER);
+		assertFalse(a.contains("Fehler ist aufgetreten"), a);
+		assertTrue(a.contains("### Name #RTMH1 (Testclan Eins)") && a.contains("2 Angriff(e) fehlen"), a);
+		assertTrue(a.contains("### Name #RTMH2 (Testclan Eins)") && a.contains("1 Angriff(e) fehlen"),
+				"über den Clan aus der Datenbank trotzdem gefunden: " + a);
+	}
 }
