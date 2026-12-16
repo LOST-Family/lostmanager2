@@ -2177,19 +2177,13 @@ public class Bot extends ListenerAdapter {
 
 			// Update player names
 			String sql = "SELECT coc_tag FROM players";
-			for (String tag : DBUtil.getArrayListFromSQL(sql, String.class)) {
-				try {
-					Player p = new Player(tag);
-					DBUtil.executeUpdate("UPDATE players SET name = ?, townhall = ? WHERE coc_tag = ?", p.getNameAPI(), p.getThLevelAPI(),
-							tag);
-				} catch (final Exception e) {
-					String msg = e.getMessage();
-					if (msg != null && msg.contains("String.length()")) {
-						continue;
-					}
-					System.out.println("Fehler beim Namenupdate von Tag " + tag + "; Exception: " + msg);
-				}
-			}
+			// Bricht bei API-Pause (Wartung) mit einer Zeile ab statt je Spieler eine zu schreiben.
+			lostmanager.util.SpielerNamenLauf.lauf(DBUtil.getArrayListFromSQL(sql, String.class),
+					lostmanager.apiutil.ApiUtil.PAUSE::aktiv, tag -> {
+						Player p = new Player(tag);
+						DBUtil.executeUpdate("UPDATE players SET name = ?, townhall = ? WHERE coc_tag = ?",
+								p.getNameAPI(), p.getThLevelAPI(), tag);
+					}, System.out::println);
 		  } catch (final Throwable t) {
 			// Never let an uncaught exception propagate: scheduleAtFixedRate would otherwise
 			// cancel all future runs and silently stop name/badge/roster updates for good.
