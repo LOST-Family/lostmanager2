@@ -329,7 +329,7 @@ public class F2PCwlCommand extends ListenerAdapter {
 			return;
 		}
 
-		String rosterName = "CWL " + season;
+		String rosterName = "F2P-CWL " + season;
 		if (lostmanager.datawrapper.Roster.getRoster(rosterName) == null) {
 			java.sql.Timestamp loeschen = new java.sql.Timestamp(
 					System.currentTimeMillis() + 90L * 86400000L);
