@@ -289,6 +289,17 @@ public class F2PCwlCommand extends ListenerAdapter {
 	// ------------------------------------------------------------------
 
 	/**
+	 * Name des Anmelde-Rosters einer Saison: das schon verknüpfte, solange es noch existiert,
+	 * sonst der Standardname „F2P-CWL JJJJ-MM“.
+	 */
+	static String anmeldeRoster(String season, String verknuepft, boolean verknuepftExistiert) {
+		if (verknuepft != null && !verknuepft.isBlank() && verknuepftExistiert) {
+			return verknuepft;
+		}
+		return "F2P-CWL " + season;
+	}
+
+	/**
 	 * Eröffnet eine Saison und legt den Anmelde-Roster über beide F2P-Clans an.
 	 *
 	 * Der Roster ist der Ersatz für die bisherige Discord-Umfrage. Der
@@ -329,7 +340,13 @@ public class F2PCwlCommand extends ListenerAdapter {
 			return;
 		}
 
-		String rosterName = "F2P-CWL " + season;
+		// Ein zweites /f2pcwl start derselben Saison bleibt beim schon verknüpften Roster. Seit der
+		// Umbenennung (da510a4) hätte es sonst neben „CWL 2027-01“ (schon mit Anmeldungen) ein
+		// leeres „F2P-CWL 2027-01“ angelegt und die Saison darauf umgehängt.
+		String verknuepft = DBUtil.getValueFromSQL("SELECT signup_roster FROM f2pcwl_seasons WHERE season = ?",
+				String.class, season);
+		String rosterName = anmeldeRoster(season, verknuepft,
+				verknuepft != null && lostmanager.datawrapper.Roster.getRoster(verknuepft) != null);
 		if (lostmanager.datawrapper.Roster.getRoster(rosterName) == null) {
 			java.sql.Timestamp loeschen = new java.sql.Timestamp(
 					System.currentTimeMillis() + 90L * 86400000L);
