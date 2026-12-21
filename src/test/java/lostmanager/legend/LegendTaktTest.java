@@ -271,6 +271,60 @@ class LegendTaktTest extends RollenBasis {
 		assertNotNull(m);
 	}
 
+	/**
+	 * Wochenwechsel, wie er am 21.12.2026 wirklich kam (Journal + API um 05:46 UTC):
+	 * bis ~05:14 alte Woche samt Pokalen, dann Pokale 0 bei noch alter ID („-1184 Pokale
+	 * ohne passenden Kampf“), danach {@code currentLeagueSeasonId = 0} – die neue ID
+	 * (Mo 05:00 UTC) kommt erst mit dem ersten Angriff, ein Angriff kann schon im
+	 * Protokoll stehen, solange die API noch 0 nennt.
+	 */
+	@Test
+	void huntWochenwechselMitSaisonNullBisZumErstenAngriff() {
+		String ida = "#LGI1";
+		verknuepfen(ida, "910000000000000511", "Ida");
+		clanListe(ida, "Ida", LegendRegeln.LIGA_2);
+		String alt1 = kampf("ranked", true, 3, 100, "2026-12-20T10:00:00Z", "#ALT1");
+		String alt2 = kampf("ranked", false, 2, 60, "2026-12-20T11:00:00Z", "#ALT2");
+
+		spielerApi(ida, "Ida", LegendRegeln.LIGA_2, WOCHE_VOR, 1184);
+		protokoll(ida, alt2, alt1);
+		LegendWertung.tick(t("2026-12-21T05:00:30Z"));
+		LegendWertung.tick(t("2026-12-21T05:01:00Z"));
+		// 05:14: Pokale auf 0, ID noch die alte.
+		spielerApi(ida, "Ida", LegendRegeln.LIGA_2, WOCHE_VOR, 0);
+		LegendWertung.tick(t("2026-12-21T05:14:00Z"));
+		LegendWertung.tick(t("2026-12-21T05:21:00Z"));
+		// 05:30: ID 0, niemand hat angegriffen.
+		spielerApi(ida, "Ida", LegendRegeln.LIGA_2, 0, 0);
+		LegendWertung.tick(t("2026-12-21T05:30:00Z"));
+		LegendWertung.tick(t("2026-12-21T05:31:00Z"));
+		assertNull(tageswert(ida, LegendRegeln.LIGA_2, LocalDate.of(2026, 12, 21)));
+		assertNull(tageswert(ida, LegendRegeln.LIGA_2, LocalDate.of(2026, 12, 20)), "Vorwoche zählt nie");
+
+		// 07:00: erster Angriff steht im Protokoll, die API nennt noch 0.
+		String a1 = kampf("ranked", true, 2, 80, "2026-12-21T06:55:00Z", "#G1"); // 16 + 30/3 = 26
+		protokoll(ida, a1, alt2, alt1);
+		spielerApi(ida, "Ida", LegendRegeln.LIGA_2, 0, 26);
+		LegendWertung.tick(t("2026-12-21T07:00:00Z"));
+		// 07:01: neue ID – der Angriff aus der Lücke zählt, genau einmal.
+		spielerApi(ida, "Ida", LegendRegeln.LIGA_2, HUNT_DEZ, 26);
+		LegendWertung.tick(t("2026-12-21T07:01:00Z"));
+		assertEquals(26, tageswert(ida, LegendRegeln.LIGA_2, LocalDate.of(2026, 12, 21)));
+		assertEquals(HUNT_DEZ, LegendWertung.ladeBeobachtung(ida).saison());
+
+		// Zweiter Angriff, normal weiter.
+		String a2 = kampf("ranked", true, 3, 100, "2026-12-21T09:00:00Z", "#G2");
+		protokoll(ida, a2, a1, alt2, alt1);
+		spielerApi(ida, "Ida", LegendRegeln.LIGA_2, HUNT_DEZ, 66);
+		LegendWertung.tick(t("2026-12-21T09:05:00Z"));
+		LegendWertung.tick(t("2026-12-21T09:06:00Z"));
+		assertEquals(66, tageswert(ida, LegendRegeln.LIGA_2, LocalDate.of(2026, 12, 21)));
+		assertEquals(2, DBUtil.getValueFromSQL("SELECT angriffe FROM legend_tageswert WHERE player_tag = ? AND liga = ? "
+				+ "AND legend_tag = ?", Integer.class, ida, LegendRegeln.LIGA_2, LocalDate.of(2026, 12, 21)));
+		assertEquals(HUNT_DEZ, DBUtil.getValueFromSQL("SELECT saison FROM legend_tageswert WHERE player_tag = ? "
+				+ "AND legend_tag = ?", Long.class, ida, LocalDate.of(2026, 12, 21)));
+	}
+
 	// ------------------------------------------------------------------
 	// Trophy Hunt: Auswertungsfenster, Sperre, Gleichstand, Fehler
 	// ------------------------------------------------------------------
