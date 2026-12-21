@@ -273,7 +273,9 @@ public class deletemessages extends ListenerAdapter {
 						deletedCount + " Nachrichten wurden gelöscht. Diese Nachricht wird auch wieder gelöscht.",
 						MessageUtil.EmbedType.SUCCESS))
 				.queue(message -> {
-					message.delete().queueAfter(10, TimeUnit.SECONDS);
+					// Wer schneller ist (Nutzer, zweites Löschen), hat sie schon weg – das ist kein Fehler.
+					message.delete().queueAfter(10, TimeUnit.SECONDS, null,
+							new ErrorHandler().ignore(ErrorResponse.UNKNOWN_MESSAGE));
 				});
 	}
 }
