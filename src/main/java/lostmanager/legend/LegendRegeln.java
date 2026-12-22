@@ -673,14 +673,18 @@ public final class LegendRegeln {
 		int erklaert = 0;
 		boolean neu = false;
 		// Reicht das Protokoll lückenlos an das schon Verbuchte heran? Ja, wenn noch ein
-		// bekannter Angriff darin steht oder einer von vor Wochenbeginn (oder gar keiner).
+		// bekannter Angriff darin steht oder irgendein Kampf von vor Wochenbeginn – auch eine
+		// Verteidigung: dann steht die ganze Woche im Protokoll (oder gar kein Angriff).
+		// Vorher zählten nur Angriffe von vor Wochenbeginn; RGE Emir bekam am 21.12.2026 so
+		// einen falschen Stern, obwohl sein Protokoll bis zum 18.12. zurückreichte.
 		boolean angriffImLog = false, anschluss = false;
 		for (Zweikampf k : log) {
 			boolean inWoche = !k.beginn().isBefore(wochenBeginn) && k.beginn().isBefore(wochenEnde);
 			boolean bekannt = vorher.gesehen().contains(k.schluessel());
+			anschluss |= k.beginn().isBefore(wochenBeginn);
 			if (k.angriff()) {
 				angriffImLog = true;
-				anschluss |= bekannt || k.beginn().isBefore(wochenBeginn);
+				anschluss |= bekannt;
 			}
 			if (bekannt || !inWoche || !gesehen.add(k.schluessel())) {
 				continue;
