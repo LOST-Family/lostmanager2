@@ -168,7 +168,7 @@ public class Bot extends ListenerAdapter {
 		restartAllEvents();
 
 		lostmanager.util.PingSchutz.setzeStandard();
-		JDABuilder.createDefault(token).enableIntents(GatewayIntent.GUILD_MEMBERS)
+		JDABuilder.createDefault(token).enableIntents(GatewayIntent.GUILD_MEMBERS, GatewayIntent.MESSAGE_CONTENT)
 				.setMemberCachePolicy(MemberCachePolicy.ALL).setChunkingFilter(ChunkingFilter.ALL)
 				.setActivity(Activity.playing("mit deinen Kickpunkten")).addEventListeners(getListenerClassObjects())
 				.build();
@@ -866,6 +866,8 @@ public class Bot extends ListenerAdapter {
 		classes.add(new giveaway());
 		classes.add(new ApiCommand());
 		classes.add(new PhishTrap());
+		// Army-Links lesbar machen (Ersatz fuer ClashKing, ARMYLINK_AUS=1 schaltet ab)
+		classes.add(new lostmanager.util.ArmyLink());
 		classes.add(new lostmanager.util.Betreuungsruf());
 		// Tuerklingel fuer Keksi, standardmaessig aus (KLINGEL_AN=1 schaltet ein)
 		classes.add(new lostmanager.util.Klingel());
