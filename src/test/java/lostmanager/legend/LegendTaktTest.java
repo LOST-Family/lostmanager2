@@ -187,7 +187,7 @@ class LegendTaktTest extends RollenBasis {
 	// ------------------------------------------------------------------
 
 	@Test
-	void huntWocheDezemberVonVorwocheBisAuswertung() {
+	void huntWocheDezemberVonVorwocheBisAuswertung() throws Exception {
 		String hanna = "#LGH1";
 		verknuepfen(hanna, "910000000000000501", "Hanna");
 		Member m = mitglied("910000000000000501");
@@ -203,6 +203,11 @@ class LegendTaktTest extends RollenBasis {
 		assertNull(LegendWertung.ladeBeobachtung(hanna), "Legend II vor dem Hunt nicht beobachten");
 		// Rollenfenster (Vorwoche 14.12.–Hunt-Ende) läuft schon: Hanna bekommt die Rolle.
 		if (trophyRolle != null && !LegendWertung.ROLLEN_AUSNAHMEN.contains("910000000000000501")) {
+			// „Berechtigt“ heißt gesehen > now() - 6 h (Wanduhr der Datenbank, nicht die simulierte Zeit). Die
+			// simulierte Zeit liegt am 21.12. 04:50, die Wanduhr später – sonst wäre der Test nur am Tag selbst grün.
+			DBUtil.executeUpdate("UPDATE legend_spieler SET gesehen = now() WHERE player_tag = ?", hanna);
+			setze("letzterRollenabgleich", Instant.EPOCH);
+			LegendWertung.rollePruefen(t("2026-12-21T04:50:00Z"));
 			assertTrue(rollenAenderungen.contains("+ 910000000000000501"), rollenAenderungen.toString());
 		}
 
