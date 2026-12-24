@@ -179,13 +179,14 @@ class LegendZweiTest {
 	}
 
 	/**
-	 * RGE Emir, 21.12.2026: Hunt-ID schon vor dem ersten Angriff (leere Menge), dann 16
-	 * Angriffe am Stück; das Protokoll reicht über eine Verteidigung bis vor Wochenbeginn
-	 * zurück, der Pokalstand liegt trotzdem über der Formel. Es fehlt kein Angriff –
-	 * also kein Stern, der Rest wird nur übernommen.
+	 * RGE Emir, 21.12.2026: Hunt-ID schon vor dem ersten Angriff (leere Menge), dann 30
+	 * Angriffe; das Protokoll reicht über eine Verteidigung bis vor Wochenbeginn zurück,
+	 * hält aber nur 16 Angriffe (getrennt gekürzt, am 24.12. gegen die API: 30 Angriffe,
+	 * 16 im Protokoll, genau 515 Pokale fehlend). Die alte Verteidigung ist also kein
+	 * Anschluss – Stern. aa4fb08 hatte das falsch herum angenommen.
 	 */
 	@Test
-	void verteidigungVorWochenbeginnIstAnschluss() {
+	void verteidigungVorWochenbeginnIstBeiVollemProtokollKeinAnschluss() {
 		Instant t = Instant.parse("2026-12-21T19:35:00Z");
 		List<Zweikampf> log = new ArrayList<>(List.of(v("2026-12-18T18:08:00Z", 2, 99), v("2026-12-21T18:37:00Z", 2, 99)));
 		for (int i = 0; i < 16; i++) {
@@ -194,17 +195,30 @@ class LegendZweiTest {
 		int pokale = 8 + 16 * 40 + 515;
 		ZweiErgebnis e = LegendRegeln.legendZwei(leer(), pokale, () -> log, WOCHE, t);
 		assertEquals(Map.of(T21, 640), e.tage());
-		assertFalse(e.stand().ohneAnschluss(), "das Protokoll reicht bis vor Wochenbeginn");
+		assertTrue(e.stand().ohneAnschluss(), "16 Angriffe = Protokoll voll, ältere können fehlen");
+		e = LegendRegeln.legendZwei(nach(e), pokale, () -> log, WOCHE, t.plusSeconds(361));
+		assertTrue(e.unvollstaendig());
+		assertEquals(515, e.unerklaert());
+	}
+
+	/** Weniger als 16 Angriffe und eine Verteidigung von vor Wochenbeginn: nichts ist herausgefallen. */
+	@Test
+	void verteidigungVorWochenbeginnBeiWenigenAngriffenIstAnschluss() {
+		Instant t = Instant.parse("2026-12-21T19:35:00Z");
+		List<Zweikampf> log = new ArrayList<>(List.of(v("2026-12-18T18:08:00Z", 2, 99)));
+		for (int i = 0; i < 15; i++) {
+			log.add(a("2026-12-21T18:" + String.format("%02d", 42 + i) + ":00Z", 3, 100));
+		}
+		int pokale = 15 * 40 + 7;
+		ZweiErgebnis e = LegendRegeln.legendZwei(leer(), pokale, () -> log, WOCHE, t);
+		assertFalse(e.stand().ohneAnschluss());
 		e = LegendRegeln.legendZwei(nach(e), pokale, () -> log, WOCHE, t.plusSeconds(361));
 		assertFalse(e.unvollstaendig());
-		assertEquals(515, e.unerklaert());
-		assertTrue(e.tage().isEmpty());
-		// Gegenprobe: ohne den alten Kampf bleibt es wie bisher unvollständig
+		assertEquals(7, e.unerklaert());
+		// Ohne die alte Verteidigung reicht das Protokoll nicht sicher bis Wochenbeginn
 		List<Zweikampf> kurz = log.subList(1, log.size());
 		e = LegendRegeln.legendZwei(leer(), pokale, () -> kurz, WOCHE, t);
 		assertTrue(e.stand().ohneAnschluss());
-		e = LegendRegeln.legendZwei(nach(e), pokale, () -> kurz, WOCHE, t.plusSeconds(361));
-		assertTrue(e.unvollstaendig());
 	}
 
 	/** Im Trockenlauf am 21.11.2026 gesehen: so wäre ein Angriff vom 17.11. doppelt gebucht worden. */

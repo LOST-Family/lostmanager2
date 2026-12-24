@@ -612,6 +612,9 @@ public final class LegendRegeln {
 	/** Bewegt sich so lange nichts und Pokalstand und Protokoll passen nicht zusammen, gilt der Pokalstand. */
 	public static final java.time.Duration ZWEI_LUECKE = java.time.Duration.ofMinutes(6);
 
+	/** So viele Ranked-Angriffe hält das Protokoll höchstens (gemessen 21.11. und 24.12.2026). */
+	public static final int ZWEI_PROTOKOLL_ANGRIFFE = 16;
+
 	/** Was der Verteidiger in Legend II bekommt: was der Angreifer von 40 liegen lässt. */
 	public static int legendZweiVerteidigung(int sterne, int prozent) {
 		return MAX_JE_KAMPF - legendEinsPokale(sterne, prozent);
@@ -673,18 +676,26 @@ public final class LegendRegeln {
 		int erklaert = 0;
 		boolean neu = false;
 		// Reicht das Protokoll lückenlos an das schon Verbuchte heran? Ja, wenn noch ein
-		// bekannter Angriff darin steht oder irgendein Kampf von vor Wochenbeginn – auch eine
-		// Verteidigung: dann steht die ganze Woche im Protokoll (oder gar kein Angriff).
-		// Vorher zählten nur Angriffe von vor Wochenbeginn; RGE Emir bekam am 21.12.2026 so
-		// einen falschen Stern, obwohl sein Protokoll bis zum 18.12. zurückreichte.
+		// bekannter Angriff darin steht oder ein Angriff von vor Wochenbeginn. Eine
+		// Verteidigung von vor Wochenbeginn reicht nur, solange weniger Angriffe darin
+		// stehen, als das Protokoll höchstens hält: Angriffe und Verteidigungen werden
+		// getrennt auf je 16 gekürzt (24.12.2026: RGE Emir und Nachtstern, Protokoll bis
+		// 18.12. und doch nur 16 von 30 Angriffen darin – aa4fb08 hatte Emirs richtigen
+		// Stern deshalb zu Unrecht entfernt).
 		boolean angriffImLog = false, anschluss = false;
+		int angriffeImLog = 0;
+		boolean altesImLog = false;
+		for (Zweikampf k : log) {
+			angriffeImLog += k.angriff() ? 1 : 0;
+			altesImLog |= k.beginn().isBefore(wochenBeginn);
+		}
+		anschluss = altesImLog && angriffeImLog < ZWEI_PROTOKOLL_ANGRIFFE;
 		for (Zweikampf k : log) {
 			boolean inWoche = !k.beginn().isBefore(wochenBeginn) && k.beginn().isBefore(wochenEnde);
 			boolean bekannt = vorher.gesehen().contains(k.schluessel());
-			anschluss |= k.beginn().isBefore(wochenBeginn);
 			if (k.angriff()) {
 				angriffImLog = true;
-				anschluss |= bekannt;
+				anschluss |= bekannt || k.beginn().isBefore(wochenBeginn);
 			}
 			if (bekannt || !inWoche || !gesehen.add(k.schluessel())) {
 				continue;
