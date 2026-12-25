@@ -96,4 +96,17 @@ class ArmyLinkTest {
 		assertTrue(s.length() <= 1024, "" + s.length());
 		assertTrue(s.endsWith("weitere"));
 	}
+
+	@Test
+	void vollesEmbedBleibtUnterDerDiscordGrenze() {
+		List<ArmyLink.Eintrag> viele = java.util.Collections.nCopies(60,
+				new ArmyLink.Eintrag(9, "Sehr langer Truppenname zum Fuellen", "x.png"));
+		List<ArmyLink.Held> helden = java.util.Collections.nCopies(8, new ArmyLink.Held("Held mit langem Namen", "h.png",
+				"Haustier mit langem Namen", "p.png", List.<String[]>of(new String[] { "Ausruestung lang", "e.png" })));
+		ArmyLink.Armee a = new ArmyLink.Armee("u1x0", viele, viele, viele, viele, helden, viele, viele);
+		MessageEmbed e = ArmyLink.embed(a, "Max", (icon, name) -> "<:emoji_mit_langem_namen:123456789012345678>");
+		assertTrue(e.getLength() <= 6000, "" + e.getLength());
+		assertEquals("Truppen", e.getFields().get(0).getName());
+		assertTrue(e.getDescription() != null && e.getDescription().contains("Nicht alles passt"));
+	}
 }

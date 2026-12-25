@@ -191,7 +191,7 @@ public class ArmyLink extends ListenerAdapter {
 					z.append("\n- ").append(mitEmoji(e[1], e[0], emoji));
 				zeilen.add(z.toString());
 			}
-			b.addField("Helden", kuerzen(zeilen), false);
+			feldDazu(b, "Helden", kuerzen(zeilen));
 		}
 		feld(b, "Clanburg – Truppen", a.cbTruppen(), emoji);
 		feld(b, "Clanburg – Zauber", a.cbZauber(), emoji);
@@ -205,7 +205,19 @@ public class ArmyLink extends ListenerAdapter {
 		List<String> zeilen = new ArrayList<>();
 		for (Eintrag e : liste)
 			zeilen.add("`" + e.anzahl() + "x` " + mitEmoji(e.icon(), e.name(), emoji));
-		b.addField(titel, kuerzen(zeilen), false);
+		feldDazu(b, titel, kuerzen(zeilen));
+	}
+
+	/** Ein Embed darf insgesamt hoechstens 6000 Zeichen haben; was nicht mehr passt, faellt weg. */
+	static final int EMBED_GRENZE = 6000;
+	private static final String GEKUERZT = "Nicht alles passt in eine Antwort – der Rest steht im Spiel.";
+
+	private static void feldDazu(EmbedBuilder b, String titel, String text) {
+		if (b.length() + titel.length() + text.length() + GEKUERZT.length() > EMBED_GRENZE) {
+			b.setDescription(GEKUERZT);
+			return;
+		}
+		b.addField(titel, text, false);
 	}
 
 	private static String mitEmoji(String icon, String name, java.util.function.BiFunction<String, String, String> emoji) {
@@ -253,11 +265,17 @@ public class ArmyLink extends ListenerAdapter {
 		ARBEITER.submit(() -> {
 			List<MessageEmbed> embeds = new ArrayList<>();
 			List<Button> knoepfe = new ArrayList<>();
+			int zeichen = 0;
 			for (String code : codes) {
 				Armee a = lies(code, IMAGE_MAP);
 				if (a == null)
 					continue;
-				embeds.add(embed(a, autor, ArmyLink::emojiAusManager));
+				MessageEmbed e = embed(a, autor, ArmyLink::emojiAusManager);
+				// Alle Embeds einer Nachricht zusammen hoechstens 6000 Zeichen, sonst lehnt Discord ab
+				if (zeichen + e.getLength() > EMBED_GRENZE)
+					break;
+				zeichen += e.getLength();
+				embeds.add(e);
 				String link = a.kopierLink();
 				if (link.length() <= 512)
 					knoepfe.add(Button.link(link,
