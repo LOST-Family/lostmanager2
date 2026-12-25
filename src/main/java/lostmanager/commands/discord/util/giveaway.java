@@ -168,6 +168,7 @@ public class giveaway extends ListenerAdapter {
             case "create" -> handleCreate(event);
             case "end" -> handleEnd(event);
             case "setwinners" -> handleSetWinners(event);
+            case "setduration" -> handleSetDuration(event);
             case "participants" -> handleParticipants(event);
             case "list" -> handleList(event);
             case "reroll" -> handleReroll(event);
@@ -310,6 +311,58 @@ public class giveaway extends ListenerAdapter {
             antwort += "\n⚠️ Es nehmen derzeit nur " + teilnehmer + " teil — ausgelost wird dann entsprechend weniger.";
         }
         event.reply(antwort).setEphemeral(true).queue();
+    }
+
+    private void handleSetDuration(SlashCommandInteractionEvent event) {
+        long giveawayId = event.getOption("giveaway_id").getAsLong();
+        Giveaway giveaway = Giveaway.getById(giveawayId);
+
+        if (giveaway == null) {
+            event.reply("❌ Giveaway mit ID `" + giveawayId + "` nicht gefunden.").setEphemeral(true).queue();
+            return;
+        }
+
+        if (!darfGiveawayAendern(event, giveaway)) {
+            event.reply("❌ Keine Berechtigung! Das kann nur der Host dieses Giveaways oder ein Admin.")
+                    .setEphemeral(true).queue();
+            return;
+        }
+
+        if (giveaway.isEnded()) {
+            event.reply("❌ Dieses Giveaway ist bereits beendet. Die Gewinner stehen fest — "
+                    + "nutze `/giveaway reroll`, wenn du neu auslosen willst.").setEphemeral(true).queue();
+            return;
+        }
+
+        long durationMs = parseDuration(event.getOption("duration").getAsString());
+        if (durationMs <= 0) {
+            event.reply("❌ Ungültiges Zeitformat! Nutze z.B. `30m`, `2h` oder `5d` (höchstens ein Jahr).")
+                    .setEphemeral(true).queue();
+            return;
+        }
+
+        Timestamp neueEndzeit = Timestamp.from(Instant.now().plusMillis(durationMs));
+        if (!neueEndzeit.after(new Timestamp(System.currentTimeMillis()))) {
+            event.reply("❌ Das neue Ende muss in der Zukunft liegen.").setEphemeral(true).queue();
+            return;
+        }
+
+        long alt = giveaway.getEndTime().toInstant().getEpochSecond();
+        if (!giveaway.setEndTime(neueEndzeit)) {
+            event.reply("❌ Fehler beim Speichern der neuen Endzeit (evtl. ist das Giveaway gerade beendet worden).")
+                    .setEphemeral(true).queue();
+            return;
+        }
+
+        // Der alte Timer bleibt bestehen, tut aber nichts: er liest die Endzeit vor dem
+        // Auslosen frisch aus der Datenbank (siehe endzeitErreicht). Darum nur neu planen.
+        scheduleGiveaway(giveaway, event.getJDA());
+        // Embed mit dem neuen Countdown.
+        editGiveawayMessage(giveaway, event.getJDA(), null);
+
+        long neu = neueEndzeit.toInstant().getEpochSecond();
+        event.reply("✅ Ende von <t:" + alt + ":f> auf <t:" + neu + ":f> (<t:" + neu + ":R>) geändert.")
+                .setEphemeral(true).queue();
     }
 
     private void handleReroll(SlashCommandInteractionEvent event) {
@@ -824,25 +877,42 @@ public class giveaway extends ListenerAdapter {
      */
     public static void scheduleGiveaway(Giveaway giveaway, JDA jda) {
         long delayMs = giveaway.getEndTime().getTime() - System.currentTimeMillis();
-        
         if (delayMs <= 0) {
-            Bot.schedulertasks.schedule(() -> {
-                try {
-                    rollAndEndGiveaway(giveaway.getId(), jda != null ? jda : Bot.getJda());
-                } catch (Exception e) {
-                    System.err.println("Error auto-ending giveaway " + giveaway.getId() + ": " + e.getMessage());
-                }
-            }, 10, TimeUnit.SECONDS);
+            delayMs = 10_000; // schon abgelaufen (z.B. nach Neustart): kurz warten, bis alles bereit ist
         } else {
             System.out.println("Scheduling giveaway " + giveaway.getId() + " to end in " + (delayMs / 1000) + " seconds.");
-            Bot.schedulertasks.schedule(() -> {
-                try {
-                    rollAndEndGiveaway(giveaway.getId(), jda != null ? jda : Bot.getJda());
-                } catch (Exception e) {
-                    System.err.println("Error auto-ending giveaway " + giveaway.getId() + ": " + e.getMessage());
-                }
-            }, delayMs, TimeUnit.MILLISECONDS);
         }
+        final long giveawayId = giveaway.getId();
+        Bot.schedulertasks.schedule(() -> {
+            try {
+                if (endzeitErreicht(giveawayId)) {
+                    rollAndEndGiveaway(giveawayId, jda != null ? jda : Bot.getJda());
+                }
+            } catch (Exception e) {
+                System.err.println("Error auto-ending giveaway " + giveawayId + ": " + e.getMessage());
+            }
+        }, delayMs, TimeUnit.MILLISECONDS);
+    }
+
+    /** Spielraum für Uhr-/Rundungsabweichungen zwischen Planer und Datenbank. */
+    static final long ENDZEIT_TOLERANZ_MS = 2000;
+
+    /**
+     * Entscheidet für einen Timer, ob jetzt wirklich ausgelost wird. Die Endzeit kann per
+     * {@code /giveaway setduration} nachträglich geändert worden sein, der Timer wurde aber auf
+     * die alte geplant — darum frisch aus der Datenbank lesen. Liegt das Ende noch in der
+     * Zukunft, bricht dieser Timer ab; der bei der Änderung neu geplante übernimmt.
+     * Die kleine Toleranz verhindert, dass ein regulärer Timer wegen Rundung knapp zu früh
+     * abbricht und das Giveaway nie endet.
+     */
+    static boolean endzeitErreicht(long giveawayId) {
+        Giveaway aktuell = Giveaway.getById(giveawayId);
+        if (aktuell == null || aktuell.isEnded()) return false;
+        return endzeitErreicht(aktuell.getEndTime().getTime(), System.currentTimeMillis());
+    }
+
+    static boolean endzeitErreicht(long endeMs, long jetztMs) {
+        return endeMs - jetztMs <= ENDZEIT_TOLERANZ_MS;
     }
 
     /**

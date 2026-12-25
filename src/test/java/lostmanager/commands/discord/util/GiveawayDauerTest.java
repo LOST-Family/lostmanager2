@@ -23,4 +23,16 @@ class GiveawayDauerTest {
 		assertEquals(-1, giveaway.parseDuration("367d"));
 		assertEquals(-1, giveaway.parseDuration("5w"));
 	}
+
+	/** setduration: Der alte Timer darf nicht auslosen, solange die (neue) Endzeit in der Zukunft liegt. */
+	@Test
+	void endzeitPruefungMitToleranz() {
+		long jetzt = 1_000_000_000L;
+		assertTrue(giveaway.endzeitErreicht(jetzt, jetzt), "genau jetzt");
+		assertTrue(giveaway.endzeitErreicht(jetzt - 5_000, jetzt), "laengst vorbei");
+		assertTrue(giveaway.endzeitErreicht(jetzt + 500, jetzt), "Rundung: knapp zu frueh darf nicht abbrechen");
+		assertTrue(giveaway.endzeitErreicht(jetzt + giveaway.ENDZEIT_TOLERANZ_MS, jetzt), "Rand der Toleranz");
+		assertFalse(giveaway.endzeitErreicht(jetzt + giveaway.ENDZEIT_TOLERANZ_MS + 1, jetzt), "verlaengert: abbrechen");
+		assertFalse(giveaway.endzeitErreicht(jetzt + 3_600_000L, jetzt), "eine Stunde spaeter: abbrechen");
+	}
 }

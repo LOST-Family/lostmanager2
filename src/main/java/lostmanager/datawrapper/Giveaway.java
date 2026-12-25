@@ -19,7 +19,7 @@ public class Giveaway {
     private final String hostDiscordId;
     private final String channelId;
     private String messageId;
-    private final Timestamp endTime;
+    private Timestamp endTime;
     private boolean isEnded;
     private String winners;
     private final Timestamp createdAt;
@@ -178,6 +178,24 @@ public class Giveaway {
             return false;
         }
         this.winnerCount = winnerCount;
+        return true;
+    }
+
+    /**
+     * Setzt die Endzeit eines noch laufenden Giveaways neu. Das {@code is_ended = FALSE}
+     * im UPDATE ist Absicht: Ist es zwischen Pruefung und Schreiben gerade beendet worden,
+     * trifft das UPDATE keine Zeile und die Endzeit eines beendeten Giveaways bleibt stehen.
+     *
+     * @return true, wenn die Datenbank die Aenderung uebernommen hat
+     */
+    public boolean setEndTime(Timestamp neueEndzeit) {
+        var result = DBUtil.executeUpdate(
+            "UPDATE giveaways SET end_time = ? WHERE id = ? AND is_ended = FALSE", neueEndzeit, id);
+        if (result == null || result.getSecond() == null || result.getSecond() < 1) {
+            System.err.println("Giveaway.setEndTime: Update fuer Giveaway " + id + " fehlgeschlagen.");
+            return false;
+        }
+        this.endTime = neueEndzeit;
         return true;
     }
 

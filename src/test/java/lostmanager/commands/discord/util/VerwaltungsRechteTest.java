@@ -240,7 +240,8 @@ class VerwaltungsRechteTest extends RollenBasis {
 				{ "end", "giveaway_id", id }, { "reroll", "giveaway_id", id },
 				{ "addparticipant", "giveaway_id", id, "who", MITGLIED },
 				{ "removeparticipant", "giveaway_id", id, "who", MITGLIED },
-				{ "setwinners", "giveaway_id", id, "winners", "5" } }) {
+				{ "setwinners", "giveaway_id", id, "winners", "5" },
+				{ "setduration", "giveaway_id", id, "duration", "5h" } }) {
 			String[] opt = java.util.Arrays.copyOfRange(fall, 1, fall.length);
 			Lauf lauf = slash("giveaway", fall[0], MITGLIED, opt);
 			alsMitglied(lauf.event, MITGLIED);
@@ -273,6 +274,43 @@ class VerwaltungsRechteTest extends RollenBasis {
 		Direkt e = direkt(ende);
 		new giveaway().onSlashCommandInteraction(ende.event);
 		assertTrue(e.texte.get(0).startsWith("❌ Keine Berechtigung"), e.texte.toString());
+	}
+
+	@Test
+	void giveawayHostDarfEndeAendernOhneDassDerAlteTimerAuslost() {
+		Giveaway g = giveawayVon(MITGLIED); // Ende in 1 h
+		String id = String.valueOf(g.getId());
+		long alt = g.getEndTime().getTime();
+
+		Lauf lauf = slash("giveaway", "setduration", MITGLIED, "giveaway_id", id, "duration", "5h");
+		alsMitglied(lauf.event, MITGLIED);
+		Direkt d = direkt(lauf);
+		new giveaway().onSlashCommandInteraction(lauf.event);
+		assertTrue(d.texte.get(0).startsWith("✅ Ende von"), d.texte.toString());
+		long neu = Giveaway.getById(g.getId()).getEndTime().getTime();
+		assertTrue(neu > alt + 3 * 3_600_000L, "Endzeit in der DB verlaengert");
+		assertFalse(giveaway.endzeitErreicht(g.getId()), "alter Timer (1 h) darf nicht auslosen");
+
+		// Verkuerzen auf jetzt+1m und ungueltige Eingabe
+		Lauf kurz = slash("giveaway", "setduration", MITGLIED, "giveaway_id", id, "duration", "1m");
+		alsMitglied(kurz.event, MITGLIED);
+		direkt(kurz);
+		new giveaway().onSlashCommandInteraction(kurz.event);
+		assertTrue(Giveaway.getById(g.getId()).getEndTime().getTime() < neu);
+
+		Lauf kaputt = slash("giveaway", "setduration", MITGLIED, "giveaway_id", id, "duration", "morgen");
+		alsMitglied(kaputt.event, MITGLIED);
+		Direkt k = direkt(kaputt);
+		new giveaway().onSlashCommandInteraction(kaputt.event);
+		assertTrue(k.texte.get(0).startsWith("❌ Ungültiges Zeitformat"), k.texte.toString());
+
+		// Beendet: Endzeit bleibt gesperrt
+		assertTrue(Giveaway.getById(g.getId()).claimEnding());
+		Lauf beendet = slash("giveaway", "setduration", MITGLIED, "giveaway_id", id, "duration", "2h");
+		alsMitglied(beendet.event, MITGLIED);
+		Direkt b = direkt(beendet);
+		new giveaway().onSlashCommandInteraction(beendet.event);
+		assertTrue(b.texte.get(0).startsWith("❌ Dieses Giveaway ist bereits beendet"), b.texte.toString());
 	}
 
 	@Test

@@ -794,6 +794,9 @@ public class Bot extends ListenerAdapter {
 											new SubcommandData("setwinners", "Aendert die Gewinneranzahl eines laufenden Giveaways")
 													.addOption(OptionType.INTEGER, "giveaway_id", "Die ID des Giveaways", true)
 													.addOption(OptionType.INTEGER, "winners", "Neue Anzahl der Gewinner", true),
+											new SubcommandData("setduration", "Aendert das Ende eines laufenden Giveaways (neue Dauer ab JETZT gerechnet)")
+													.addOption(OptionType.INTEGER, "giveaway_id", "Die ID des Giveaways", true)
+													.addOption(OptionType.STRING, "duration", "Neue Restdauer ab jetzt (z.B. 30m, 2h, 5d)", true),
 											new SubcommandData("participants", "Zeige die Teilnehmer eines Giveaways")
 													.addOption(OptionType.INTEGER, "giveaway_id", "Die ID des Giveaways", true),
 											new SubcommandData("list", "Liste alle Giveaways auf")
