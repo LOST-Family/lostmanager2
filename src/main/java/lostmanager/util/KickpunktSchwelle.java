@@ -75,7 +75,7 @@ public final class KickpunktSchwelle {
 	}
 
 	/** Echter Weg über JDA – asynchron, ohne Erwähnungen. */
-	static final Zusteller JDA_ZUSTELLER = (discordId, text, ergebnis) -> {
+	public static final Zusteller JDA_ZUSTELLER = (discordId, text, ergebnis) -> {
 		JDA jda = Bot.getJda();
 		if (jda == null) {
 			ergebnis.accept(new IllegalStateException("JDA nicht bereit"));
@@ -116,7 +116,9 @@ public final class KickpunktSchwelle {
 			"CREATE TABLE IF NOT EXISTS kickpunkt_dm (player_tag TEXT PRIMARY KEY, clan_tag TEXT, "
 					+ "schwelle INTEGER NOT NULL, summe BIGINT NOT NULL, gesetzt_am TIMESTAMPTZ NOT NULL DEFAULT now(), "
 					+ "mit_dm BOOLEAN NOT NULL, zugestellt BOOLEAN)",
-			"CREATE TABLE IF NOT EXISTS kickpunkt_dm_lauf (id INTEGER PRIMARY KEY CHECK (id = 1), zuletzt TIMESTAMPTZ NOT NULL)", };
+			"CREATE TABLE IF NOT EXISTS kickpunkt_dm_lauf (id INTEGER PRIMARY KEY CHECK (id = 1), zuletzt TIMESTAMPTZ NOT NULL)",
+			// zuletzt von einem Schreibweg auf/über der Schwelle gesehen (Rundlauf wertet nur Abläufe danach)
+			"ALTER TABLE kickpunkt_dm ADD COLUMN IF NOT EXISTS geprueft_am TIMESTAMPTZ", };
 
 	public static void sicherstellen() {
 		if (SCHEMA.get()) {
@@ -191,6 +193,11 @@ public final class KickpunktSchwelle {
 	 *                 lag (abgelaufen, ohne dass der Rundlauf schon da war) – dann gilt der Übergang.
 	 */
 	static Ausgang pruefen(String playerTag, long vorher, boolean rundlauf) {
+		return pruefen(playerTag, vorher, rundlauf, false);
+	}
+
+	/** @param merkerVeraltet im Rundlauf: die Summe lag seit dem letzten Lauf zwischendurch unter der Schwelle */
+	static Ausgang pruefen(String playerTag, long vorher, boolean rundlauf, boolean merkerVeraltet) {
 		String tag = norm(playerTag);
 		String clanTag = clanVon(tag);
 		int schwelle = clanTag == null ? 0 : schwelle(clanTag);
@@ -204,8 +211,13 @@ public final class KickpunktSchwelle {
 			return Ausgang.UNTER;
 		}
 		boolean merker = hatMerker(tag);
-		if (vorher >= schwelle || (rundlauf && merker)) {
+		if (vorher >= schwelle || (rundlauf && merker && !merkerVeraltet)) {
 			if (merker) {
+				if (!rundlauf) {
+					// echter Stand vor und nach dem Schreiben auf/über der Schwelle: ein vom Rundlauf aus heutigen Zeilen
+					// nachgerechneter Tiefstand davor (gekürzte/gelöschte Kickpunkte zählen dort schon neu) gilt nicht
+					DBUtil.executeUpdate("UPDATE kickpunkt_dm SET geprueft_am = now() WHERE player_tag = ?", tag);
+				}
 				return Ausgang.SCHON_VORGEMERKT;
 			}
 			vormerken(tag, clanTag, schwelle, jetzt, false);
@@ -334,14 +346,32 @@ public final class KickpunktSchwelle {
 	 *
 	 * @return Anzahl ausgelöster DMs
 	 */
+	/** Liegt der letzte Rundlauf länger zurück (Ausfall, Rückweg auf ein altes Jar), wird nur still vorgemerkt. */
+	static final long LUECKE_MAX_MINUTEN = 120;
+
+	private static final AtomicBoolean NACHGELIEFERT = new AtomicBoolean();
+
+	/** Merker ab hier stammen von diesem Prozess – deren DM ist unterwegs, nie nachliefern. */
+	private static volatile Timestamp prozessStart = new Timestamp(System.currentTimeMillis());
+
 	public static int rundlauf() {
 		sicherstellen();
+		if (NACHGELIEFERT.compareAndSet(false, true)) {
+			nachliefern();
+		}
 		Timestamp jetzt = DBUtil.getValueFromSQL("SELECT now()::timestamptz", Timestamp.class);
 		if (jetzt == null) {
 			System.err.println("Kickpunkt-Schwelle: Rundlauf ohne Datenbank, übersprungen");
 			return 0;
 		}
 		Timestamp zuletzt = DBUtil.getValueFromSQL("SELECT zuletzt FROM kickpunkt_dm_lauf WHERE id = 1", Timestamp.class);
+		if (zuletzt != null && jetzt.getTime() - zuletzt.getTime() > LUECKE_MAX_MINUTEN * 60_000L) {
+			// lieber eine DM verpassen als Tage später eine Welle verschicken (z. B. nach Rückweg auf das alte Jar,
+			// das Kickpunkte ohne Merker vergab)
+			System.out.println("Kickpunkt-DM: letzter Rundlauf vor über " + LUECKE_MAX_MINUTEN
+					+ " min, merke diesmal nur still vor");
+			zuletzt = null;
+		}
 		Set<String> tags = new LinkedHashSet<>(DBUtil.getArrayListFromSQL(
 				"SELECT DISTINCT m.player_tag FROM clan_members m JOIN clan_settings s ON s.clan_tag = m.clan_tag WHERE s."
 						+ SPALTE + " > 0",
@@ -352,8 +382,18 @@ public final class KickpunktSchwelle {
 			synchronized (sperre(t)) {
 				try {
 					// erster Lauf: "vorher" = jetzt → niemand gilt als frisch übergetreten
-					long vorher = zuletzt == null ? aktiveSumme(t, null) : aktiveSumme(t, zuletzt);
-					if (pruefen(t, vorher, true) == Ausgang.DM) {
+					// "vorher" = Tiefststand seit dem letzten Lauf (Stand damals und nach jedem Ablauf seitdem): auch
+					// ein Ablauf unter die Schwelle mit anschließendem Aufstieg ist ein Übergang
+					long vorher = zuletzt == null ? aktiveSumme(t, null)
+							: Math.min(aktiveSumme(t, zuletzt), tiefstandNachAblaeufen(t, zuletzt, jetzt));
+					// nur Abläufe nach dem Setzen des Merkers zählen – ein früherer Tiefstand gehört zur Überschreitung,
+					// für die der Merker gerade gesetzt wurde
+					Timestamp gesetzt = DBUtil.getValueFromSQL(
+							"SELECT GREATEST(gesetzt_am, geprueft_am) FROM kickpunkt_dm WHERE player_tag = ?", Timestamp.class, t);
+					Timestamp ab = gesetzt == null ? null : (gesetzt.after(zuletzt == null ? gesetzt : zuletzt) ? gesetzt : zuletzt);
+					boolean veraltet = zuletzt != null && ab != null
+							&& tiefstandNachAblaeufen(t, ab, jetzt) < schwelleVon(t);
+					if (pruefen(t, vorher, true, veraltet) == Ausgang.DM) {
 						dms++;
 					}
 				} catch (Throwable e) {
@@ -368,6 +408,60 @@ public final class KickpunktSchwelle {
 			System.out.println("Kickpunkt-DM: Rundlauf hat " + dms + " Übergang/Übergänge erkannt");
 		}
 		return dms;
+	}
+
+	/**
+	 * Kleinste Summe direkt nach einem Ablauf in ({@code von}, {@code bis}] ({@code Long.MAX_VALUE}: keiner). Läuft ein
+	 * Kickpunkt ab und wird danach ein vordatierter aktiv, ohne Schreibzugriff und ohne Rundlauf dazwischen, wäre der
+	 * Merker sonst veraltet und die neue Überschreitung bliebe ohne DM.
+	 */
+	static long tiefstandNachAblaeufen(String tag, Timestamp von, Timestamp bis) {
+		long tief = Long.MAX_VALUE;
+		for (Timestamp t : DBUtil.getArrayListFromSQL(
+				"SELECT DISTINCT expires_at FROM kickpoints WHERE player_tag = ? AND expires_at > ? AND expires_at <= ?",
+				Timestamp.class, norm(tag), von, bis)) {
+			tief = Math.min(tief, aktiveSumme(tag, t));
+		}
+		return tief;
+	}
+
+	private static int schwelleVon(String tag) {
+		String c = clanVon(norm(tag));
+		return c == null ? 0 : schwelle(c);
+	}
+
+	/**
+	 * Einmal nach dem Start: DMs, deren Merker steht, die aber nie abgeschickt wurden (Neustart, während sie in der
+	 * Warteschlange lagen). Nur die der letzten Stunde, und nur wenn die Summe noch auf/über der Schwelle liegt.
+	 */
+	static int nachliefern() {
+		int n = 0;
+		for (String t : DBUtil.getArrayListFromSQL(
+				"SELECT player_tag FROM kickpunkt_dm WHERE mit_dm AND zugestellt IS NULL AND gesetzt_am > now() - interval '1 hour' "
+						+ "AND gesetzt_am < ?",
+				String.class, prozessStart)) {
+			synchronized (sperre(t)) {
+				try {
+					String c = clanVon(t);
+					int s = c == null ? 0 : schwelle(c);
+					long summe = aktiveSumme(t, null);
+					if (s > 0 && summe >= s) {
+						System.out.println("Kickpunkt-DM für " + t + ": beim letzten Lauf nicht abgeschickt, liefere nach");
+						VERSAND.execute(() -> verschicken(t, c, summe, s));
+						n++;
+					}
+				} catch (Throwable e) {
+					System.err.println("Kickpunkt-DM: Nachliefern für " + t + " gescheitert: " + e);
+				}
+			}
+		}
+		return n;
+	}
+
+	/** Nur für Tests: als wäre der Prozess frisch gestartet (Nachliefern beim nächsten Rundlauf). */
+	public static void neuerStartFuerTests() {
+		NACHGELIEFERT.set(false);
+		prozessStart = new Timestamp(System.currentTimeMillis());
 	}
 
 	// ------------------------------------------------------------------ Nachricht

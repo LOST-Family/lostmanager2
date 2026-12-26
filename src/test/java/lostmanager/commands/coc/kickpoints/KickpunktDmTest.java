@@ -324,6 +324,151 @@ class KickpunktDmTest extends KpBasis {
 		assertEquals(2, DMS.size(), "1 → 6 ist eine neue Überschreitung, auch ohne Rundlauf dazwischen");
 	}
 
+	@Test
+	void ablaufUndVordatierterZwischenZweiRundlaeufenGibtNeueDm() throws Exception {
+		long alt = kickpunkt(DM_SPIELER, CLAN_A, 5, "CW", "1", "20");
+		kpadd(DM_SPIELER, 1, "Raid");
+		assertEquals(1, DMS.size());
+		// seit dem Merker: der alte läuft ab (6 → 1), dann wird ein vordatierter über 5 aktiv (→ 6), kein Schreibzugriff
+		DBUtil.executeUpdate("UPDATE kickpunkt_dm SET gesetzt_am = now() - interval '9 minutes' WHERE player_tag = ?", DM_SPIELER);
+		DBUtil.executeUpdate("UPDATE kickpoints SET expires_at = now() - interval '5 minutes' WHERE id = ?", alt);
+		DBUtil.executeUpdate("INSERT INTO kickpoints (player_tag, clan_tag, date, amount, description, created_by_discord_id, "
+				+ "created_at, expires_at, updated_at) VALUES (?, ?, now() - interval '2 minutes', 5, 'Vordatiert', ?, "
+				+ "now() - interval '3 days', now() + interval '20 days', now())", DM_SPIELER, CLAN_A, VIZE_A);
+		DBUtil.executeUpdate("UPDATE kickpoints SET created_at = now() - interval '3 days' WHERE player_tag = ?", DM_SPIELER);
+		lauf("now() - interval '10 minutes'");
+		assertEquals(1, KickpunktSchwelle.rundlauf(), "Merker war veraltet: neue Überschreitung");
+		KickpunktSchwelle.versandAbwarten();
+		assertEquals(2, DMS.size());
+	}
+
+	/** Prüfer-Befund C: /kpedit kürzt nach einem Ablauf einen alten Kickpunkt, der Spieler war nie unter der Schwelle. */
+	@Test
+	void nachgerechneterTiefstandNachKpeditGibtKeineZweiteDm() throws Exception {
+		long a = kickpunkt(DM_SPIELER, CLAN_A, 1, "A", "1", "20");
+		long b = kickpunkt(DM_SPIELER, CLAN_A, 3, "B", "1", "20");
+		kickpunkt(DM_SPIELER, CLAN_A, 1, "C", "1", "20");
+		kpadd(DM_SPIELER, 2, "D"); // 5 → 7
+		assertEquals(1, DMS.size());
+		DBUtil.executeUpdate("UPDATE kickpoints SET created_at = now() - interval '2 days' WHERE player_tag = ?", DM_SPIELER);
+		DBUtil.executeUpdate("UPDATE kickpunkt_dm SET gesetzt_am = now() - interval '1 hour' WHERE player_tag = ?", DM_SPIELER);
+		lauf("now() - interval '10 minutes'");
+		// vor 7 min: A läuft ab (echt 7 → 6)
+		DBUtil.executeUpdate("UPDATE kickpoints SET expires_at = now() - interval '7 minutes' WHERE id = ?", a);
+		kpadd(DM_SPIELER, 1, "E"); // 6 → 7, Merker bleibt
+		// /kpedit kürzt B von 3 auf 2 (echt 7 → 6)
+		String datum = LocalDate.now(ZoneId.of("Europe/Berlin")).minusDays(1).format(DateTimeFormatter.ofPattern("dd.MM.yyyy"));
+		Lauf l = formular("kpedit_" + b, VIZE_A, Map.of("reason", "B", "amount", "2", "date", datum));
+		new kpedit().onModalInteraction(l.modalEvent);
+		l.antwort();
+		assertEquals(1, merker(DM_SPIELER));
+		// nachgerechnet bei Ablauf von A: B=2 + C=1 + D=2 = 5 (E noch nicht da) – den Tiefstand gab es nie
+		assertEquals(0, KickpunktSchwelle.rundlauf(), "keine zweite DM für einen nie dagewesenen Tiefstand");
+		KickpunktSchwelle.versandAbwarten();
+		assertEquals(1, DMS.size());
+	}
+
+	@Test
+	void ablaufVorDemMerkerGibtKeineZweiteDm() throws Exception {
+		DBUtil.executeUpdate("INSERT INTO kickpoints (player_tag, clan_tag, date, amount, description, created_by_discord_id, "
+				+ "created_at, expires_at, updated_at) VALUES (?, ?, now() - interval '2 days', 1, 'A', ?, "
+				+ "now() - interval '2 days', now() - interval '8 minutes', now())", DM_SPIELER, CLAN_A, VIZE_A);
+		DBUtil.executeUpdate("INSERT INTO kickpoints (player_tag, clan_tag, date, amount, description, created_by_discord_id, "
+				+ "created_at, expires_at, updated_at) VALUES (?, ?, now() - interval '2 days', 4, 'B', ?, "
+				+ "now() - interval '2 days', now() + interval '20 days', now())", DM_SPIELER, CLAN_A, VIZE_A);
+		lauf("now() - interval '10 minutes'"); // damals 5, seit 8 min 4
+		kpadd(DM_SPIELER, 2, "Raid"); // 4 → 6
+		assertEquals(1, DMS.size());
+		assertEquals(0, KickpunktSchwelle.rundlauf(), "der Tiefstand vor dem Merker gehört zu dieser Überschreitung");
+		KickpunktSchwelle.versandAbwarten();
+		assertEquals(1, DMS.size());
+	}
+
+	@Test
+	void langeLueckeSeitDemLetztenRundlaufMerktNurVor() throws Exception {
+		kickpunkt(DM_SPIELER, CLAN_A, 4, "CW", "1", "20");
+		DBUtil.executeUpdate("INSERT INTO kickpoints (player_tag, clan_tag, date, amount, description, created_by_discord_id, "
+				+ "created_at, expires_at, updated_at) VALUES (?, ?, now() - interval '1 day', 3, 'Während Rückweg', ?, "
+				+ "now() - interval '1 day', now() + interval '20 days', now())", DM_SPIELER, CLAN_A, VIZE_A);
+		DBUtil.executeUpdate("UPDATE kickpoints SET created_at = now() - interval '1 day' WHERE player_tag = ?", DM_SPIELER);
+		lauf("now() - interval '3 days'");
+		assertEquals(0, KickpunktSchwelle.rundlauf(), "nach Tagen ohne Rundlauf keine verspätete Welle");
+		KickpunktSchwelle.versandAbwarten();
+		assertEquals(0, DMS.size());
+		assertEquals(1, merker(DM_SPIELER));
+	}
+
+	@Test
+	void nichtAbgeschickteDmWirdNachDemStartNachgeliefert() throws Exception {
+		kickpunkt(DM_SPIELER, CLAN_A, 6, "CW", "1", "20");
+		kickpunkt(DM_SPIELER2, CLAN_A, 6, "CW", "1", "20");
+		DBUtil.executeUpdate("UPDATE kickpoints SET created_at = now() - interval '1 day' WHERE player_tag LIKE '#KPTDM%'");
+		// Merker steht, Versand nie gelaufen (Neustart dazwischen); DM_SPIELER2: zu alt
+		DBUtil.executeUpdate("INSERT INTO kickpunkt_dm (player_tag, clan_tag, schwelle, summe, mit_dm, gesetzt_am) VALUES (?, ?, 6, 6, true, now() - interval '3 minutes')",
+				DM_SPIELER, CLAN_A);
+		DBUtil.executeUpdate("INSERT INTO kickpunkt_dm (player_tag, clan_tag, schwelle, summe, mit_dm, gesetzt_am) VALUES (?, ?, 6, 6, true, now() - interval '2 hours')",
+				DM_SPIELER2, CLAN_A);
+		KickpunktSchwelle.neuerStartFuerTests();
+		// nach dem Start gesetzt: DM dieses Prozesses ist unterwegs, nicht nachliefern
+		spieler("#KPTDM3", "930000000000000012", CLAN_A, "member");
+		kickpunkt("#KPTDM3", CLAN_A, 6, "CW", "1", "20");
+		DBUtil.executeUpdate("INSERT INTO kickpunkt_dm (player_tag, clan_tag, schwelle, summe, mit_dm, gesetzt_am) VALUES (?, ?, 6, 6, true, now() + interval '1 second')",
+				"#KPTDM3", CLAN_A);
+		lauf("now() - interval '10 minutes'");
+		KickpunktSchwelle.rundlauf();
+		KickpunktSchwelle.versandAbwarten();
+		assertEquals(1, DMS.size(), "nur die frische von vor dem Start wird nachgeliefert: " + DMS.size());
+		assertEquals(DM_ID, DMS.get(0)[0]);
+		assertEquals(1, zahl("SELECT count(*) FROM kickpunkt_dm WHERE player_tag = ? AND zugestellt", DM_SPIELER));
+		KickpunktSchwelle.rundlauf();
+		KickpunktSchwelle.versandAbwarten();
+		assertEquals(1, DMS.size(), "nur einmal je Start");
+	}
+
+	@SuppressWarnings({ "unchecked", "rawtypes" })
+	@Test
+	void echterJdaWegSchicktOhneErwaehnungen() throws Exception {
+		JDA jda = mock(JDA.class);
+		var nutzer = mock(net.dv8tion.jda.api.entities.User.class);
+		var kanal = mock(net.dv8tion.jda.api.entities.channel.concrete.PrivateChannel.class);
+		var nutzerHolen = mock(net.dv8tion.jda.api.requests.restaction.CacheRestAction.class);
+		var kanalOeffnen = mock(net.dv8tion.jda.api.requests.restaction.CacheRestAction.class);
+		var senden = mock(net.dv8tion.jda.api.requests.restaction.MessageCreateAction.class,
+				org.mockito.Answers.RETURNS_SELF);
+		List<Object> erwaehnungen = new CopyOnWriteArrayList<>();
+		List<String> texte = new CopyOnWriteArrayList<>();
+		when(jda.retrieveUserById(DM_ID)).thenReturn(nutzerHolen);
+		when(nutzerHolen.flatMap(org.mockito.ArgumentMatchers.any())).thenAnswer(
+				i -> ((java.util.function.Function) i.getArgument(0)).apply(nutzer));
+		when(nutzer.openPrivateChannel()).thenReturn(kanalOeffnen);
+		when(kanalOeffnen.flatMap(org.mockito.ArgumentMatchers.any())).thenAnswer(
+				i -> ((java.util.function.Function) i.getArgument(0)).apply(kanal));
+		when(kanal.sendMessage(org.mockito.ArgumentMatchers.any(CharSequence.class))).thenAnswer(i -> {
+			texte.add(i.getArgument(0).toString());
+			return senden;
+		});
+		when(senden.setAllowedMentions(org.mockito.ArgumentMatchers.any())).thenAnswer(i -> {
+			erwaehnungen.add(i.getArgument(0));
+			return senden;
+		});
+		org.mockito.Mockito.doAnswer(i -> {
+			((java.util.function.Consumer) i.getArgument(0)).accept(null);
+			return null;
+		}).when(senden).queue(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+		Bot.setJda(jda);
+		List<Throwable> ergebnis = new CopyOnWriteArrayList<>();
+		KickpunktSchwelle.JDA_ZUSTELLER.senden(DM_ID, "Hallo <@1> @everyone", e -> ergebnis.add(e == null ? new Exception("ok") : e));
+		assertEquals(List.of("Hallo <@1> @everyone"), texte);
+		assertEquals(1, erwaehnungen.size());
+		assertTrue(((java.util.Collection<?>) erwaehnungen.get(0)).isEmpty(), "keine Erwähnung erlaubt");
+		assertEquals("ok", ergebnis.get(0).getMessage());
+
+		Bot.setJda(null);
+		ergebnis.clear();
+		KickpunktSchwelle.JDA_ZUSTELLER.senden(DM_ID, "x", ergebnis::add);
+		assertTrue(ergebnis.get(0) instanceof IllegalStateException, "ohne JDA: Fehler statt Absturz");
+	}
+
 	// ------------------------------------------------------------------ keine DM-Welle
 
 	@Test
@@ -662,6 +807,7 @@ class KickpunktDmTest extends KpBasis {
 		assertTrue(t.contains("\\*\\*fett\\*\\*\\_x"), t);
 		assertTrue(t.contains("LOST\\`6"), t);
 		assertTrue(t.contains("\\~\\~weg\\~\\~"), t);
+		assertTrue(t.contains("<@123\\>"), "Erwähnung im Grund ist entschärft: " + t);
 		assertTrue(t.contains("1 aktiven Kickpunkt"), t);
 		assertTrue(t.contains("1 Punkt,"), t);
 		assertFalse(t.contains("Höchstzahl"), "ohne Höchstzahl keine Angabe");
