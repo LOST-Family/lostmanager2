@@ -229,6 +229,9 @@ public class Connection {
 			// against a full season of clan wars
 			"ALTER TABLE clan_members ADD COLUMN IF NOT EXISTS joined_at TIMESTAMP",
 		};
+		// DM ab Kickpunkt-Schwelle (Spalte mit Vorgabe 0 = aus, zwei neue Tabellen)
+		migrations = java.util.stream.Stream.concat(java.util.Arrays.stream(migrations),
+				java.util.Arrays.stream(lostmanager.util.KickpunktSchwelle.MIGRATIONEN)).toArray(String[]::new);
 
 		try (java.sql.Connection conn = DriverManager.getConnection(url, user, password);
 				Statement stmt = conn.createStatement()) {

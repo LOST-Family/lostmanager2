@@ -190,10 +190,14 @@ public class kpadd extends ListenerAdapter {
 				Timestamp timestampnow = Timestamp.from(Instant.now());
 				String userid = event.getUser().getId();
 
-				Tuple<Long, Integer> result = DBUtil.executeUpdate(
+				final int menge = amount;
+				final String grund = reason;
+				final String tagFinal = playertag;
+				// über die gemeinsame Stelle: prüft danach die DM-Schwelle des Clans (KickpunktSchwelle)
+				Tuple<Long, Integer> result = lostmanager.util.KickpunktSchwelle.aendern(playertag, () -> DBUtil.executeUpdate(
 						"INSERT INTO kickpoints (player_tag, date, amount, description, created_by_discord_id, created_at, expires_at, clan_tag, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-						playertag, timestampcreated, amount, reason, userid, timestampnow, timestampexpires, c.getTag(),
-						timestampnow);
+						tagFinal, timestampcreated, menge, grund, userid, timestampnow, timestampexpires, c.getTag(),
+						timestampnow));
 
 				if (result == null) {
 					event.getHook()

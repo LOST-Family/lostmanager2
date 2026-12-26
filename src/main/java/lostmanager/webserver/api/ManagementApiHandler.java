@@ -536,10 +536,12 @@ public class ManagementApiHandler implements HttpHandler {
 		Timestamp timestampexpires = lostmanager.util.KickpunktAblauf.ablauf(localdate, c.getDaysKickpointsExpireAfter());
 		Timestamp timestampnow = Timestamp.from(Instant.now());
 
-		Tuple<Long, Integer> result = DBUtil.executeUpdate(
+		final String tagFinal = playerTag;
+		// über die gemeinsame Stelle: prüft danach die DM-Schwelle des Clans (KickpunktSchwelle)
+		Tuple<Long, Integer> result = lostmanager.util.KickpunktSchwelle.aendern(playerTag, () -> DBUtil.executeUpdate(
 				"INSERT INTO kickpoints (player_tag, date, amount, description, created_by_discord_id, created_at, expires_at, clan_tag, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-				playerTag, timestampcreated, amount, reason, discordUserId, timestampnow, timestampexpires,
-				c.getTag(), timestampnow);
+				tagFinal, timestampcreated, amount, reason, discordUserId, timestampnow, timestampexpires,
+				c.getTag(), timestampnow));
 
 		if (result == null) {
 			return error("Failed to add kickpoint", 500);
@@ -626,16 +628,15 @@ public class ManagementApiHandler implements HttpHandler {
 		// Der Ablauf wandert mit dem Datum mit (siehe KickpunktAblauf)
 		java.time.OffsetDateTime neuerAblauf = lostmanager.util.KickpunktAblauf.mitDatumVerschoben(kp.getDate(),
 				kp.getExpirationDate(), localdate);
-		Tuple<Long, Integer> result;
-		if (neuerAblauf != null) {
-			result = DBUtil.executeUpdate(
-					"UPDATE kickpoints SET description = ?, amount = ?, date = ?, expires_at = ?, updated_at = ? WHERE id = ?",
-					reason, amount, timestampcreated, Timestamp.from(neuerAblauf.toInstant()), timestampnow, id);
-		} else {
-			result = DBUtil.executeUpdate(
-					"UPDATE kickpoints SET description = ?, amount = ?, date = ?, updated_at = ? WHERE id = ?",
-					reason, amount, timestampcreated, timestampnow, id);
-		}
+		// über die gemeinsame Stelle: prüft danach die DM-Schwelle des Clans (KickpunktSchwelle)
+		Tuple<Long, Integer> result = lostmanager.util.KickpunktSchwelle.aendern(
+				kpPlayer == null ? null : kpPlayer.getTag(), () -> neuerAblauf != null
+						? DBUtil.executeUpdate(
+								"UPDATE kickpoints SET description = ?, amount = ?, date = ?, expires_at = ?, updated_at = ? WHERE id = ?",
+								reason, amount, timestampcreated, Timestamp.from(neuerAblauf.toInstant()), timestampnow, id)
+						: DBUtil.executeUpdate(
+								"UPDATE kickpoints SET description = ?, amount = ?, date = ?, updated_at = ? WHERE id = ?",
+								reason, amount, timestampcreated, timestampnow, id));
 		if (result == null || result.getSecond() == null || result.getSecond() < 1) {
 			return error("Failed to update kickpoint", 500);
 		}
@@ -670,7 +671,9 @@ public class ManagementApiHandler implements HttpHandler {
 			return error("Insufficient permissions - must be coleader or higher in the clan", 403);
 		}
 
-		if (!geschrieben(DBUtil.executeUpdate("DELETE FROM kickpoints WHERE id = ?", id))) {
+		// über die gemeinsame Stelle: setzt den DM-Merker zurück, wenn die Summe unter die Schwelle fällt
+		if (!geschrieben(lostmanager.util.KickpunktSchwelle.aendern(kp.getPlayer().getTag(),
+				() -> DBUtil.executeUpdate("DELETE FROM kickpoints WHERE id = ?", id)))) {
 			return error("Database write failed", 500);
 		}
 
@@ -696,6 +699,19 @@ public class ManagementApiHandler implements HttpHandler {
 		int maxKickpoints = json.getInt("maxKickpoints");
 		int kickpointsExpireAfterDays = json.getInt("kickpointsExpireAfterDays");
 		int minSeasonWins = json.getInt("minSeasonWins");
+		// optional (KickpunktSchwelle): fehlt das Feld, bleibt die DM-Schwelle unverändert
+		Integer dmSchwelle = null;
+		if (json.has("kickpointDmThreshold") && !json.isNull("kickpointDmThreshold")) {
+			Object roh = json.get("kickpointDmThreshold");
+			if (!(roh instanceof Number)) {
+				return error("kickpointDmThreshold must be a number (0 = off)", 400);
+			}
+			dmSchwelle = ((Number) roh).intValue();
+			if (dmSchwelle < 0 || dmSchwelle > lostmanager.util.KickpunktSchwelle.SCHWELLE_MAX) {
+				return error("kickpointDmThreshold must be between 0 (off) and "
+						+ lostmanager.util.KickpunktSchwelle.SCHWELLE_MAX, 400);
+			}
+		}
 
 		User user = new User(discordUserId);
 		if (!user.isColeaderOrHigherInClan(clanTag)) {
@@ -719,6 +735,17 @@ public class ManagementApiHandler implements HttpHandler {
 		}
 		if (!geschrieben(geschrieben)) {
 			return error("Database write failed", 500);
+		}
+		if (dmSchwelle != null) {
+			lostmanager.util.KickpunktSchwelle.sicherstellen();
+			int alt = lostmanager.util.KickpunktSchwelle.schwelle(clanTag);
+			if (!geschrieben(DBUtil.executeUpdate("UPDATE clan_settings SET " + lostmanager.util.KickpunktSchwelle.SPALTE
+					+ " = ? WHERE clan_tag = ?", dmSchwelle, clanTag))) {
+				return error("Database write failed (kickpointDmThreshold)", 500);
+			}
+			if (alt != dmSchwelle) {
+				lostmanager.util.KickpunktSchwelle.schwelleGesetzt(clanTag);
+			}
 		}
 
 		JSONObject response = new JSONObject();

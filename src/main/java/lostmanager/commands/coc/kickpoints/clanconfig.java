@@ -83,8 +83,18 @@ public class clanconfig extends ListenerAdapter {
 					.setMinLength(1).build();
 		}
 
+		// DM an den Spieler ab dieser Zahl aktiver Kickpunkte (KickpunktSchwelle); leer/0 = aus
+		lostmanager.util.KickpunktSchwelle.sicherstellen();
+		int dmSchwelle = lostmanager.util.KickpunktSchwelle.schwelle(c.getTag());
+		TextInput.Builder dmFeld = TextInput.create("dm", "DM an Spieler ab Kickpunkten (0 = aus)", TextInputStyle.SHORT)
+				.setPlaceholder("z.B. 6, leer oder 0 = aus").setRequired(false).setMaxLength(4);
+		if (dmSchwelle > 0) {
+			dmFeld.setValue(dmSchwelle + "");
+		}
+
 		Modal modal = Modal.create("clanconfig_" + c.getTag(), "Clanconfig bearbeiten")
-				.addComponents(ActionRow.of(kpdays), ActionRow.of(kpmax), ActionRow.of(wins)).build();
+				.addComponents(ActionRow.of(kpdays), ActionRow.of(kpmax), ActionRow.of(wins), ActionRow.of(dmFeld.build()))
+				.build();
 
 		event.replyModal(modal).queue();
 
@@ -115,6 +125,25 @@ public class clanconfig extends ListenerAdapter {
 					return;
 				}
 
+				// Fehlt in Formularen von vor der Auslieferung: dann bleibt die Schwelle, wie sie ist
+				Integer dmSchwelle = null;
+				var dmWert = event.getValue("dm");
+				if (dmWert != null) {
+					String s = dmWert.getAsString() == null ? "" : dmWert.getAsString().trim();
+					try {
+						dmSchwelle = s.isEmpty() ? 0 : Integer.valueOf(s);
+					} catch (NumberFormatException ex) {
+						dmSchwelle = -1;
+					}
+					if (dmSchwelle < 0 || dmSchwelle > lostmanager.util.KickpunktSchwelle.SCHWELLE_MAX) {
+						event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
+								"Die DM-Schwelle muss leer oder eine Zahl von 0 (aus) bis "
+										+ lostmanager.util.KickpunktSchwelle.SCHWELLE_MAX + " sein.",
+								MessageUtil.EmbedType.ERROR)).queue();
+						return;
+					}
+				}
+
 				String clantag = event.getModalId().split("_")[1];
 
 				Clan c = new Clan(clantag);
@@ -133,11 +162,33 @@ public class clanconfig extends ListenerAdapter {
 					return;
 				}
 
+				String dmHinweis = "";
+				if (dmSchwelle != null) {
+					lostmanager.util.KickpunktSchwelle.sicherstellen();
+					int alt = lostmanager.util.KickpunktSchwelle.schwelle(clantag);
+					var dm = DBUtil.executeUpdate("UPDATE clan_settings SET " + lostmanager.util.KickpunktSchwelle.SPALTE
+							+ " = ? WHERE clan_tag = ?", dmSchwelle, clantag);
+					if (dm == null || dm.getSecond() == null || dm.getSecond() < 1) {
+						event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
+								"Die übrigen Werte sind gespeichert, die DM-Schwelle nicht (Datenbankfehler).",
+								MessageUtil.EmbedType.ERROR)).queue();
+						return;
+					}
+					if (alt != dmSchwelle) {
+						int schonDarueber = lostmanager.util.KickpunktSchwelle.schwelleGesetzt(clantag);
+						if (dmSchwelle > 0 && schonDarueber > 0) {
+							dmHinweis = "(" + schonDarueber + " Spieler liegen schon darüber und bekommen keine DM.)\n";
+						}
+					}
+				}
+
 				c = new Clan(clantag); // frisch lesen, sonst zeigt die Bestätigung die alte Gültigkeitsdauer (zwischengespeichert)
 				String desc = "### Die Clan-Settings wurden bearbeitet.\n";
 				desc += "Clan: " + c.getInfoString() + "\n";
 				desc += "Gültigkeitsdauer von Kickpunkten: " + c.getDaysKickpointsExpireAfter() + " Tage\n";
 				desc += "Maximale Anzahl an Kickpunkten: " + c.getMaxKickpoints() + "\n";
+				int jetzt = lostmanager.util.KickpunktSchwelle.schwelle(clantag);
+				desc += "DM an Spieler ab: " + (jetzt > 0 ? jetzt + " Kickpunkten" : "aus") + "\n" + dmHinweis;
 
 				event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title, desc, MessageUtil.EmbedType.SUCCESS))
 						.queue();
