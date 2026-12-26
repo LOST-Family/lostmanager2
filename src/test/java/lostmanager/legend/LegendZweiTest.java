@@ -389,4 +389,54 @@ class LegendZweiTest {
 		assertEquals(6 * 16, lang.angriffe());
 		assertTrue(lang.unvollstaendig(), "die Lücke ist ausgewiesen");
 	}
+
+	/**
+	 * killer, 23.12.2026: ein bekannter Angriff steht noch im Protokoll (Anschluss), der
+	 * Pokalstand steigt um 40, aber der Angriff dazu erscheint nie. Ohne Blick auf die
+	 * Wochenangriffe der API kein Stern; mit ihm schon, wenn die API mehr zählt.
+	 */
+	@Test
+	void fehlenderAngriffTrotzAnschlussWirdUeberDieApiErkannt() {
+		Instant t = Instant.parse("2026-12-23T10:00:00Z");
+		List<Zweikampf> log = List.of(a("2026-12-23T09:50:00Z", 3, 100));
+		ZweiErgebnis e = LegendRegeln.legendZwei(leer(), 40, () -> log, WOCHE, t);
+		assertEquals(Map.of(LocalDate.of(2026, 12, 23), 40), e.tage());
+		// +40 ohne Kampf im Protokoll, sechs Minuten Stillstand: Rest wird aufgegeben
+		ZweiErgebnis offen = LegendRegeln.legendZwei(nach(e), 80, () -> log, WOCHE, t.plusSeconds(60));
+		assertEquals(0, offen.unerklaert());
+		ZweiErgebnis auf = LegendRegeln.legendZwei(nach(offen), 80, () -> log, WOCHE, t.plusSeconds(60 + 360));
+		assertEquals(40, auf.unerklaert());
+		assertFalse(auf.unvollstaendig(), "Protokoll schloss an – allein daran ist nichts zu sehen");
+		// API zählt 2 Angriffe, gebucht ist 1: es fehlt einer
+		ZweiErgebnis mit = LegendRegeln.mitWochenangriffen(auf, 1, () -> 2);
+		assertTrue(mit.unvollstaendig());
+		assertEquals(auf.stand(), mit.stand());
+		assertEquals(40, mit.unerklaert());
+		// API zählt so viele wie gebucht (Rest war etwas anderes) oder ist nicht abrufbar: kein Stern
+		assertFalse(LegendRegeln.mitWochenangriffen(auf, 2, () -> 2).unvollstaendig());
+		assertFalse(LegendRegeln.mitWochenangriffen(auf, 1, () -> null).unvollstaendig());
+	}
+
+	@Test
+	void apiAbgleichNurBeiAufgegebenemPositivemRest() {
+		Instant t = Instant.parse("2026-12-23T10:00:00Z");
+		ZweiErgebnis glatt = LegendRegeln.legendZwei(leer(), 40, () -> List.of(a("2026-12-23T09:50:00Z", 3, 100)), WOCHE, t);
+		assertSame(glatt, LegendRegeln.mitWochenangriffen(glatt, 0, () -> fail("kein API-Abruf ohne Rest")));
+		ZweiErgebnis negativ = new ZweiErgebnis(glatt.stand(), Map.of(), Map.of(), -14, false);
+		assertSame(negativ, LegendRegeln.mitWochenangriffen(negativ, 0, () -> fail("kein API-Abruf bei negativem Rest")));
+		// die neuen Angriffe dieses Ergebnisses zählen zu den gebuchten
+		ZweiErgebnis neu = new ZweiErgebnis(glatt.stand(), glatt.tage(), Map.of(T22, 2), 30, false);
+		assertFalse(LegendRegeln.mitWochenangriffen(neu, 3, () -> 5).unvollstaendig());
+		assertTrue(LegendRegeln.mitWochenangriffen(neu, 3, () -> 6).unvollstaendig());
+	}
+
+	@Test
+	void gruppenAngriffeAusDerApiAntwort() {
+		org.json.JSONObject g = new org.json.JSONObject("{\"members\":[{\"playerTag\":\"#X\",\"attackWinCount\":20,"
+				+ "\"attackLoseCount\":6,\"defenseWinCount\":0},{\"playerTag\":\"#Y\",\"attackWinCount\":3}]}");
+		assertEquals(26, LegendWertung.gruppenAngriffe(g, "#X"));
+		assertEquals(3, LegendWertung.gruppenAngriffe(g, "#Y"));
+		assertNull(LegendWertung.gruppenAngriffe(g, "#Z"));
+		assertNull(LegendWertung.gruppenAngriffe(new org.json.JSONObject("{}"), "#X"));
+	}
 }

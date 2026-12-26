@@ -725,6 +725,30 @@ public final class LegendRegeln {
 	}
 
 	/**
+	 * Abgleich mit den Wochenangriffen der API (Ranked-Gruppe, attackWin + attackLose),
+	 * wenn ein Rest ohne passenden Kampf aufgegeben wird, obwohl das Protokoll an das
+	 * Verbuchte anschloss. Seit 26.12.2026: killer und Alamin 001 fehlten in der ersten
+	 * exakten Hunt-Woche 3 bzw. 1 Angriff, die nie im Protokoll erschienen, obwohl ein
+	 * bekannter Angriff darin stand – kein Stern, nur „… Pokale ohne passenden Kampf“.
+	 * Zählt die API mehr Angriffe, als gebucht sind (samt den neuen dieses Ergebnisses),
+	 * fehlen welche: unvollständig. Ohne API-Zahl (null) bleibt alles, wie es ist.
+	 *
+	 * @param gebucht schon gebuchte Angriffe der Woche (ohne die von {@code erg})
+	 */
+	public static ZweiErgebnis mitWochenangriffen(ZweiErgebnis erg, int gebucht,
+			java.util.function.Supplier<Integer> apiAngriffe) {
+		if (erg == null || erg.unvollstaendig() || erg.unerklaert() <= 0) {
+			return erg;
+		}
+		Integer api = apiAngriffe.get();
+		int alle = gebucht + erg.anzahl().values().stream().mapToInt(Integer::intValue).sum();
+		if (api == null || api <= alle) {
+			return erg;
+		}
+		return new ZweiErgebnis(erg.stand(), erg.tage(), erg.anzahl(), erg.unerklaert(), true);
+	}
+
+	/**
 	 * Wochenende: Angriffe der Woche, die im Protokoll stehen, aber noch nicht
 	 * verbucht sind (zwischen letzter Abfrage und Wochenwechsel).
 	 */

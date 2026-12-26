@@ -767,6 +767,28 @@ public class Player {
 		return null;
 	}
 
+	/**
+	 * Ranked-Gruppe des Spielers (Legend League II, eine 100er-Gruppe je Liga-Woche):
+	 * {@code /leaguegroup/{gruppe}/{saison}?playerTag=}. Gruppe und Saison stehen im
+	 * Spieler-JSON ({@code currentLeagueGroupTag}, {@code currentLeagueSeasonId}).
+	 * null = nicht abrufbar.
+	 */
+	public String getLigaGruppeJson(String gruppe, long saison) {
+		if (tag == null || gruppe == null || gruppe.isEmpty() || saison <= 0) {
+			return null;
+		}
+		java.nio.charset.Charset u = java.nio.charset.StandardCharsets.UTF_8;
+		HttpResponse<String> response = performHttpRequestWithRetry(ApiUtil.basisUrl() + "/leaguegroup/"
+				+ java.net.URLEncoder.encode(gruppe, u) + "/" + saison + "?playerTag=" + java.net.URLEncoder.encode(tag, u), 3);
+		if (response != null && response.statusCode() == 200) {
+			return response.body();
+		}
+		if (response != null && response.statusCode() != 404) {
+			System.err.println("leaguegroup " + tag + ": HTTP " + response.statusCode());
+		}
+		return null;
+	}
+
 	public String getJson() {
 		// Check if tag is null before encoding
 		if (tag == null) {

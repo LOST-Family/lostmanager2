@@ -302,6 +302,34 @@ class LegendDatenbankTest {
 		assertEquals(Boolean.FALSE, DBUtil.getValueFromSQL("SELECT unvollstaendig FROM legend_tageswert WHERE player_tag='#W'", Boolean.class));
 	}
 
+	@Test
+	void legendZweiFehlenderAngriffBekommtSternUeberApiWochenangriffe() {
+		long woche = 1797829200L;
+		Instant t = Instant.parse("2026-12-23T10:00:00Z");
+		List<LegendRegeln.Zweikampf> log = List.of(LegendZweiTest.a("2026-12-23T09:50:00Z", 3, 100));
+		LegendWertung.legendZweiBeobachten("#K", "Killer", LegendRegeln.LIGA_2, woche, 40, t,
+				new LegendRegeln.ZweiStand(0, 0, new java.util.HashSet<>(), null), true, () -> log, () -> fail("kein Abruf"));
+		assertEquals(1, LegendWertung.gebuchteAngriffeWoche("#K", woche));
+		// +40 ohne Kampf, dann sechs Minuten Stillstand: aufgegeben, API zählt 2 Angriffe
+		LegendWertung.legendZweiBeobachten("#K", "Killer", LegendRegeln.LIGA_2, woche, 80, t.plusSeconds(60),
+				LegendWertung.ladeZweiStand("#K", LegendWertung.ladeBeobachtung("#K")), false, () -> log, () -> fail("noch offen"));
+		LegendWertung.legendZweiBeobachten("#K", "Killer", LegendRegeln.LIGA_2, woche, 80, t.plusSeconds(420),
+				LegendWertung.ladeZweiStand("#K", LegendWertung.ladeBeobachtung("#K")), false, () -> log, () -> 2);
+		assertEquals(Boolean.TRUE, DBUtil.getValueFromSQL(
+				"SELECT BOOL_OR(unvollstaendig) FROM legend_tageswert WHERE player_tag='#K'", Boolean.class));
+		assertEquals(40, DBUtil.getValueFromSQL("SELECT SUM(angriffspokale)::int FROM legend_tageswert WHERE player_tag='#K'",
+				Integer.class), "gewertet bleibt nur der belegte Angriff");
+		// Gegenfall: API zählt genauso viele – kein Stern
+		LegendWertung.legendZweiBeobachten("#L", "Lena", LegendRegeln.LIGA_2, woche, 40, t,
+				new LegendRegeln.ZweiStand(0, 0, new java.util.HashSet<>(), null), true, () -> log, () -> fail("kein Abruf"));
+		LegendWertung.legendZweiBeobachten("#L", "Lena", LegendRegeln.LIGA_2, woche, 80, t.plusSeconds(60),
+				LegendWertung.ladeZweiStand("#L", LegendWertung.ladeBeobachtung("#L")), false, () -> log, () -> 1);
+		LegendWertung.legendZweiBeobachten("#L", "Lena", LegendRegeln.LIGA_2, woche, 80, t.plusSeconds(420),
+				LegendWertung.ladeZweiStand("#L", LegendWertung.ladeBeobachtung("#L")), false, () -> log, () -> 1);
+		assertEquals(Boolean.FALSE, DBUtil.getValueFromSQL(
+				"SELECT BOOL_OR(unvollstaendig) FROM legend_tageswert WHERE player_tag='#L'", Boolean.class));
+	}
+
 	/**
 	 * Trockenlauf gegen die echte API (nur lesend), solange eine Hunt-Woche läuft:
 	 * LEGEND_LIVE_MINUTEN=30 LEGEND_LIVE_TAGS=#A,#B … Beobachtet die Spieler im

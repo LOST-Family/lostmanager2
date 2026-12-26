@@ -418,10 +418,28 @@ public final class LegendWertung {
 
 	static void legendZweiBeobachten(String tag, String name, String liga, long saison, int pokale, Instant jetzt,
 			LegendRegeln.ZweiStand vorher, boolean erste, java.util.function.Supplier<List<LegendRegeln.Zweikampf>> protokoll) {
+		legendZweiBeobachten(tag, name, liga, saison, pokale, jetzt, vorher, erste, protokoll,
+				() -> wochenAngriffeApi(tag, saison));
+	}
+
+	static void legendZweiBeobachten(String tag, String name, String liga, long saison, int pokale, Instant jetzt,
+			LegendRegeln.ZweiStand vorher, boolean erste, java.util.function.Supplier<List<LegendRegeln.Zweikampf>> protokoll,
+			java.util.function.Supplier<Integer> apiAngriffe) {
 		LegendRegeln.ZweiErgebnis erg = LegendRegeln.legendZwei(vorher, pokale, protokoll, Instant.ofEpochSecond(saison),
 				jetzt);
 		if (erg == null) {
 			return; // API antwortet nicht – nächster Takt
+		}
+		if (!erg.unvollstaendig() && erg.unerklaert() > 0) {
+			int gebucht = gebuchteAngriffeWoche(tag, saison);
+			Integer[] api = new Integer[1];
+			LegendRegeln.ZweiErgebnis geprueft = LegendRegeln.mitWochenangriffen(erg, gebucht, () -> api[0] = apiAngriffe.get());
+			if (geprueft != erg) {
+				int neue = erg.anzahl().values().stream().mapToInt(Integer::intValue).sum();
+				System.out.println("Trophy Hunt: " + name + " " + tag + " – die API zählt " + api[0]
+						+ " Angriffe der Woche, gebucht sind " + (gebucht + neue));
+			}
+			erg = geprueft;
 		}
 		zweiBuchen(tag, name, liga, saison, erg, erste, jetzt);
 		LegendRegeln.ZweiStand neu = erg.stand();
@@ -441,6 +459,53 @@ public final class LegendWertung {
 	}
 
 	private static final String OHNE_ANSCHLUSS = "ohne-anschluss";
+
+	/** Gebuchte Legend-II-Angriffe der Liga-Woche {@code saison} (Beginn in Sekunden). */
+	static int gebuchteAngriffeWoche(String tag, long saison) {
+		LocalDate ab = LegendRegeln.legendTag(Instant.ofEpochSecond(saison));
+		Integer n = DBUtil.getValueFromSQL("SELECT COALESCE(SUM(angriffe), 0)::int FROM legend_tageswert WHERE player_tag = ? "
+				+ "AND liga = ? AND legend_tag >= ? AND legend_tag < ?", Integer.class, tag, LegendRegeln.LIGA_2,
+				java.sql.Date.valueOf(ab), java.sql.Date.valueOf(ab.plusDays(7)));
+		return n == null ? 0 : n;
+	}
+
+	/**
+	 * Angriffe der Woche laut API (Ranked-Gruppe: attackWinCount + attackLoseCount,
+	 * wie {@code betreuung/coc.py rankgruppe}); null = nicht abrufbar oder andere Woche.
+	 */
+	static Integer wochenAngriffeApi(String tag, long saison) {
+		try {
+			Player spieler = new Player(tag);
+			String json = spieler.getJson();
+			if (json == null) {
+				return null;
+			}
+			JSONObject p = new JSONObject(json);
+			if (p.optLong("currentLeagueSeasonId", 0) != saison) {
+				return null;
+			}
+			String gruppe = spieler.getLigaGruppeJson(p.optString("currentLeagueGroupTag", null), saison);
+			return gruppe == null ? null : gruppenAngriffe(new JSONObject(gruppe), tag);
+		} catch (RuntimeException e) {
+			System.err.println("Trophy Hunt: Ranked-Gruppe von " + tag + " nicht lesbar: " + e.getMessage());
+			return null;
+		}
+	}
+
+	/** Angriffe des Spielers aus der Antwort von /leaguegroup; null = nicht in der Gruppe. */
+	static Integer gruppenAngriffe(JSONObject gruppe, String tag) {
+		JSONArray m = gruppe.optJSONArray("members");
+		if (m == null) {
+			return null;
+		}
+		for (int i = 0; i < m.length(); i++) {
+			JSONObject x = m.getJSONObject(i);
+			if (tag.equals(x.optString("playerTag"))) {
+				return x.optInt("attackWinCount", 0) + x.optInt("attackLoseCount", 0);
+			}
+		}
+		return null;
+	}
 
 	private static void zweiBuchen(String tag, String name, String liga, long saison, LegendRegeln.ZweiErgebnis erg,
 			boolean erste, Instant jetzt) {
