@@ -1,4 +1,24 @@
 {
+    "ClanConditions": [{
+            "Cases": {
+                "name": "Bauhütten",
+                "CasesStrict": [{
+                    "name": "Hat 5 oder mehr Bauhütten",
+                    "NurClans": [],
+                    "Bis": "2027-03-31",
+                    "IfMoreThan": {
+                        "type": "count",
+                        "allowed": 4,
+                        "elements": [{
+                            "type": "element",
+                            "name": "Builders Hut",
+                            "id": "1000015"
+                        }]
+                    }
+                }]
+            }
+        }
+    ],
     "Conditions": [{
             "Cases": {
                 "name": "Oct. 2023 Event",

@@ -1,8 +1,14 @@
 package lostmanager.commands.coc.util.jsonutils;
 
+import java.time.Clock;
+import java.time.DateTimeException;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -13,6 +19,23 @@ import lostmanager.util.F2PCheckJsonCache;
 import lostmanager.util.ImageMapCache;
 
 public class F2PCheckAlgorithm {
+
+    private static final ZoneId BERLIN = ZoneId.of("Europe/Berlin");
+    private static final DateTimeFormatter DATUM = DateTimeFormatter.ofPattern("dd.MM.yyyy");
+
+    /**
+     * Regelgruppen in f2pcheck.json. "ClanConditions" ist genauso aufgebaut wie
+     * "Conditions", steht aber getrennt: Ein älteres Jar kennt NurClans/Bis nicht
+     * und würde solche Regeln in "Conditions" auf alle Spieler anwenden.
+     */
+    private static final List<String> REGELGRUPPEN = List.of("Conditions", "ClanConditions");
+
+    /**
+     * Wofür geprüft wird: Tag des bei LOST eingetragenen Clans (null = keiner) und
+     * das heutige Datum in Europe/Berlin.
+     */
+    private record Umfeld(String clanTag, LocalDate heute) {
+    }
 
     public static class CheckResult {
         private final boolean isF2P;
@@ -48,11 +71,12 @@ public class F2PCheckAlgorithm {
      * Checks if a player is F2P based on their data using default rules from cache.
      * 
      * @param playerData Map of Item ID -> Count
+     * @param clanTag    Tag des bei LOST eingetragenen Clans (DB) oder null
      * @return CheckResult containing success status and failure reason if any
      */
-    public static CheckResult check(Map<String, Integer> playerData) {
+    public static CheckResult check(Map<String, Integer> playerData, String clanTag) {
         JSONObject rules = F2PCheckJsonCache.getFullMap();
-        return check(rules, playerData);
+        return check(rules, playerData, clanTag, Clock.system(BERLIN));
     }
 
     /**
@@ -60,14 +84,17 @@ public class F2PCheckAlgorithm {
      * 
      * @param rules      The JSONObject containing the rules
      * @param playerData Map of Item ID -> Count
+     * @param clanTag    Tag des bei LOST eingetragenen Clans (DB) oder null
+     * @param uhr        Uhr für das Feld "Bis" (im Test einspeisbar)
      * @return CheckResult containing success status and failure reason if any
      */
-    public static CheckResult check(JSONObject rules, Map<String, Integer> playerData) {
+    static CheckResult check(JSONObject rules, Map<String, Integer> playerData, String clanTag, Clock uhr) {
         System.out.println("DEBUG: Starting F2P check with " + playerData.size() + " items.");
         if (rules == null) {
             return new CheckResult(false, "Internal Error: Could not load F2P rules.");
         }
 
+        Umfeld umfeld = new Umfeld(clanTag, LocalDate.now(uhr.withZone(BERLIN)));
         List<String> allReasons = new ArrayList<>();
         boolean isF2P = true;
 
@@ -85,11 +112,13 @@ public class F2PCheckAlgorithm {
         }
 
         // 2. Check Conditions
-        if (rules.has("Conditions")) {
-            JSONArray conditions = rules.getJSONArray("Conditions");
+        for (String regelgruppe : REGELGRUPPEN) {
+            if (!rules.has(regelgruppe))
+                continue;
+            JSONArray conditions = rules.getJSONArray(regelgruppe);
             for (int i = 0; i < conditions.length(); i++) {
                 JSONObject condition = conditions.getJSONObject(i);
-                CheckResult result = evaluateGroup(condition, playerData);
+                CheckResult result = evaluateGroup(condition, playerData, umfeld);
                 if (!result.isF2P()) {
                     allReasons.addAll(result.getReasons());
                     isF2P = false;
@@ -100,7 +129,7 @@ public class F2PCheckAlgorithm {
         return new CheckResult(isF2P, allReasons);
     }
 
-    private static CheckResult evaluateGroup(JSONObject group, Map<String, Integer> playerData) {
+    private static CheckResult evaluateGroup(JSONObject group, Map<String, Integer> playerData, Umfeld umfeld) {
         boolean isStrict = group.has("CasesStrict");
         String key = isStrict ? "CasesStrict" : "Cases";
 
@@ -117,7 +146,7 @@ public class F2PCheckAlgorithm {
 
         if (val instanceof JSONObject) {
             JSONObject valObj = (JSONObject) val;
-            return evaluateGroup(valObj, playerData);
+            return evaluateGroup(valObj, playerData, umfeld);
         } else if (val instanceof JSONArray) {
             cases = (JSONArray) val;
         } else {
@@ -133,7 +162,7 @@ public class F2PCheckAlgorithm {
         for (int i = 0; i < cases.length(); i++) {
             JSONObject caseObj = cases.getJSONObject(i);
             System.out.println("DEBUG: Processing Case index " + i + " in " + logName);
-            CheckResult caseResult = evaluateCase(caseObj, playerData);
+            CheckResult caseResult = evaluateCase(caseObj, playerData, umfeld);
 
             if (!caseResult.isF2P()) {
                 trueCases++;
@@ -164,11 +193,14 @@ public class F2PCheckAlgorithm {
 
     // Returns CheckResult(false, reason) if FLAGGED, or CheckResult(true, null) if
     // SAFE
-    private static CheckResult evaluateCase(JSONObject caseObj, Map<String, Integer> playerData) {
+    private static CheckResult evaluateCase(JSONObject caseObj, Map<String, Integer> playerData, Umfeld umfeld) {
         String debugName = caseObj.optString("name", "Unknown Case");
         System.out.println("DEBUG: Start Case: " + debugName);
         if (!caseObj.has("IfMoreThan"))
             return new CheckResult(true, (List<String>) null); // Safe
+
+        if (!giltFuer(caseObj, umfeld))
+            return new CheckResult(true, (List<String>) null); // Regel greift hier nicht
 
         Object ifMoreThanObj = caseObj.get("IfMoreThan");
         boolean conditionMet = false;
@@ -196,15 +228,15 @@ public class F2PCheckAlgorithm {
             if (thenForbidden.isEmpty()) {
                 // If effective empty and IfMoreThan met -> FLAGGED
                 // We need a reason here.
-                String name = caseObj.optString("name", "Unbekannte Regel");
+                String name = regelName(caseObj, umfeld);
                 return new CheckResult(false, name);
             }
 
-            CheckResult res = evaluateGroup(thenForbidden, playerData);
+            CheckResult res = evaluateGroup(thenForbidden, playerData, umfeld);
             if (!res.isF2P()) {
                 // Nested check failed -> FLAGGED
                 // Wrap reason?
-                String name = caseObj.optString("name", "Unbekannte Regel");
+                String name = regelName(caseObj, umfeld);
                 return new CheckResult(false, name + " -> " + res.getReason());
             } else {
                 return new CheckResult(true, (List<String>) null); // Nested check passed -> SAFE
@@ -212,8 +244,67 @@ public class F2PCheckAlgorithm {
         }
 
         // No ThenForbidden, so it defaults to True (Flagged).
-        String name = caseObj.optString("name", "Unbekannte Regel");
+        String name = regelName(caseObj, umfeld);
         return new CheckResult(false, name);
+    }
+
+    /**
+     * Greift der Case für diesen Clan und dieses Datum? Ohne die optionalen Felder
+     * immer. "NurClans": Liste von Clan-Tags, leer = nie. "Bis": letzter Tag
+     * (yyyy-MM-dd, einschließlich). Unlesbare Angaben: Regel greift nicht.
+     */
+    private static boolean giltFuer(JSONObject caseObj, Umfeld umfeld) {
+        if (caseObj.has("NurClans")) {
+            JSONArray clans = caseObj.optJSONArray("NurClans");
+            if (clans == null) {
+                System.err.println("f2pcheck.json: NurClans ist keine Liste, Regel greift nicht: "
+                        + caseObj.optString("name"));
+                return false;
+            }
+            String clanTag = normalisiereTag(umfeld.clanTag());
+            boolean dabei = false;
+            for (int i = 0; i < clans.length(); i++) {
+                if (clanTag != null && clanTag.equals(normalisiereTag(clans.optString(i)))) {
+                    dabei = true;
+                    break;
+                }
+            }
+            if (!dabei)
+                return false;
+        }
+
+        if (caseObj.has("Bis")) {
+            try {
+                return !umfeld.heute().isAfter(LocalDate.parse(caseObj.optString("Bis").trim()));
+            } catch (DateTimeException e) {
+                System.err.println("f2pcheck.json: Datum in Bis nicht lesbar (" + caseObj.opt("Bis")
+                        + "), Regel greift nicht: " + caseObj.optString("name"));
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Großgeschrieben und mit führendem #; null, wenn kein Tag drinsteht. */
+    private static String normalisiereTag(String tag) {
+        if (tag == null)
+            return null;
+        String t = tag.trim().toUpperCase(Locale.ROOT);
+        if (t.startsWith("#"))
+            t = t.substring(1).trim();
+        return t.isEmpty() ? null : "#" + t;
+    }
+
+    /** Name der Regel für die Ausgabe; bei Clan-Regeln mit Clan und Ablaufdatum. */
+    private static String regelName(JSONObject caseObj, Umfeld umfeld) {
+        String name = caseObj.optString("name", "Unbekannte Regel");
+        if (!caseObj.has("NurClans"))
+            return name;
+        // Hier ist giltFuer() schon durch: Clan steht in der Liste, Bis ist lesbar.
+        String bis = caseObj.has("Bis")
+                ? ", gilt bis einschließlich " + LocalDate.parse(caseObj.optString("Bis").trim()).format(DATUM)
+                : "";
+        return name + " (Clan-Regel für " + normalisiereTag(umfeld.clanTag()) + bis + ")";
     }
 
     private static boolean checkIfMoreThan(JSONObject ifObj, Map<String, Integer> playerData) {

@@ -10,6 +10,7 @@ import java.util.Map;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import lostmanager.datawrapper.Clan;
 import lostmanager.datawrapper.Player;
 import lostmanager.datawrapper.User;
 import lostmanager.dbutil.DBManager;
@@ -85,8 +86,11 @@ public class f2pcheck extends ListenerAdapter {
                     String uploadFormatiert = uploadTime.format(formatter);
 
                     // Run F2P Check
-                    F2PCheckAlgorithm.CheckResult result = F2PCheckAlgorithm.check(playerData);
+                    // Clan-Regeln richten sich nach dem bei LOST eingetragenen Clan, nicht dem Ingame-Clan
                     Player player = new Player(playerTag);
+                    Clan clan = player.getClanDB();
+                    F2PCheckAlgorithm.CheckResult result = F2PCheckAlgorithm.check(playerData,
+                            clan == null ? null : clan.getTag());
                     if (result.isF2P()) {
                         String description = "Dieser Spieler " + player.getInfoStringAPI()
                                 + " ist **Free to Play** (F2P) konform!\n\n"
@@ -110,7 +114,7 @@ public class f2pcheck extends ListenerAdapter {
         }, "F2PCheckCommand-" + event.getUser().getId()).start();
     }
 
-    private void collectDataIds(Object obj, Map<String, Integer> dataMap) {
+    static void collectDataIds(Object obj, Map<String, Integer> dataMap) {
         if (obj instanceof JSONObject) {
             JSONObject jsonObject = (JSONObject) obj;
             if (jsonObject.has("data")) {
