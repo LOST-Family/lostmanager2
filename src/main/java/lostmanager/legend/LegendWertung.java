@@ -430,7 +430,9 @@ public final class LegendWertung {
 		if (erg == null) {
 			return; // API antwortet nicht – nächster Takt
 		}
-		if (!erg.unvollstaendig() && erg.unerklaert() > 0) {
+		// Von Hand korrigierte Wochen nicht: legend-korrektur.py setzt nur die Pokale, nicht die
+		// Angriffszahl – die API zählt dort dauerhaft mehr, jeder kleine Rest gäbe einen falschen Stern.
+		if (!erg.unvollstaendig() && erg.unerklaert() > 0 && !korrigierteWoche(tag, saison)) {
 			int gebucht = gebuchteAngriffeWoche(tag, saison);
 			Integer[] api = new Integer[1];
 			LegendRegeln.ZweiErgebnis geprueft = LegendRegeln.mitWochenangriffen(erg, gebucht, () -> api[0] = apiAngriffe.get());
@@ -459,6 +461,14 @@ public final class LegendWertung {
 	}
 
 	private static final String OHNE_ANSCHLUSS = "ohne-anschluss";
+
+	/** Hat die Liga-Woche {@code saison} einen von Hand gesetzten Legend-II-Tag (quelle = 'korrektur')? */
+	static boolean korrigierteWoche(String tag, long saison) {
+		LocalDate ab = LegendRegeln.legendTag(Instant.ofEpochSecond(saison));
+		return Boolean.TRUE.equals(DBUtil.getValueFromSQL("SELECT EXISTS (SELECT 1 FROM legend_tageswert WHERE player_tag = ? "
+				+ "AND liga = ? AND legend_tag >= ? AND legend_tag < ? AND quelle = 'korrektur')", Boolean.class, tag,
+				LegendRegeln.LIGA_2, java.sql.Date.valueOf(ab), java.sql.Date.valueOf(ab.plusDays(7))));
+	}
 
 	/** Gebuchte Legend-II-Angriffe der Liga-Woche {@code saison} (Beginn in Sekunden). */
 	static int gebuchteAngriffeWoche(String tag, long saison) {

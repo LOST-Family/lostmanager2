@@ -328,6 +328,15 @@ class LegendDatenbankTest {
 				LegendWertung.ladeZweiStand("#L", LegendWertung.ladeBeobachtung("#L")), false, () -> log, () -> 1);
 		assertEquals(Boolean.FALSE, DBUtil.getValueFromSQL(
 				"SELECT BOOL_OR(unvollstaendig) FROM legend_tageswert WHERE player_tag='#L'", Boolean.class));
+		// Von Hand korrigierte Woche (legend-korrektur.py: Pokale gesetzt, Angriffszahl nicht): kein API-Abgleich
+		DBUtil.executeUpdate("UPDATE legend_tageswert SET quelle = 'korrektur' WHERE player_tag = '#L'");
+		LegendWertung.legendZweiBeobachten("#L", "Lena", LegendRegeln.LIGA_2, woche, 82, t.plusSeconds(600),
+				LegendWertung.ladeZweiStand("#L", LegendWertung.ladeBeobachtung("#L")), false, () -> log, () -> fail("offen"));
+		LegendWertung.legendZweiBeobachten("#L", "Lena", LegendRegeln.LIGA_2, woche, 82, t.plusSeconds(960),
+				LegendWertung.ladeZweiStand("#L", LegendWertung.ladeBeobachtung("#L")), false, () -> log,
+				() -> fail("kein API-Abgleich in einer korrigierten Woche"));
+		assertEquals(Boolean.FALSE, DBUtil.getValueFromSQL(
+				"SELECT BOOL_OR(unvollstaendig) FROM legend_tageswert WHERE player_tag='#L'", Boolean.class));
 	}
 
 	/**
