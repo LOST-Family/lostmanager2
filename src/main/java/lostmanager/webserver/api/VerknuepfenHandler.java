@@ -47,6 +47,14 @@ public class VerknuepfenHandler implements HttpHandler {
 	static final int MAX_RUMPF = 4096;
 	static final int MAX_VERSUCHE = 10;
 	static final long FENSTER_MS = 10 * 60_000L;
+	/**
+	 * Höchstens so viele Verknüpfungen gleichzeitig. Eine dauert mit CoC-API bis zu ~30 s und der
+	 * REST-Server teilt sich zehn Fäden mit Website-Dashboard und Verwaltung – die sollen nie warten
+	 * (Fremdprüfung 26.12.2026). Darüber hinaus 503, der Ticket-Bot sagt „gleich nochmal“.
+	 */
+	static final int GLEICHZEITIG = 3;
+
+	private final java.util.concurrent.Semaphore plaetze = new java.util.concurrent.Semaphore(GLEICHZEITIG);
 
 	private final Path geheimnisDatei;
 	private final LongSupplier uhr;
@@ -120,9 +128,23 @@ public class VerknuepfenHandler implements HttpHandler {
 				antwort(ex, 429, fehler("zu viele Versuche"));
 				return;
 			}
-			final Verknuepfung.Antwort a = Verknuepfung.pruefeUndVerknuepfe(eingabe.optString("tag", ""),
-					eingabe.optString("token", ""), discordId);
-			System.out.println("Verknüpfung über Ticket-Bot: Nutzer " + discordId + ", " + a.tag() + " → " + a.ergebnis());
+			if (!plaetze.tryAcquire()) {
+				antwort(ex, 503, fehler("beschäftigt"));
+				return;
+			}
+			final Verknuepfung.Antwort a;
+			try {
+				a = Verknuepfung.pruefeUndVerknuepfe(eingabe.optString("tag", ""), eingabe.optString("token", ""),
+						discordId);
+			} finally {
+				plaetze.release();
+			}
+			// Den Tag nur, wenn er nachweislich ein Account ist – wer Tag und Token vertauscht, hätte sonst
+			// den Token im Journal (Fremdprüfung 26.12.2026).
+			final boolean echterTag = a.ergebnis() == Verknuepfung.Ergebnis.VERKNUEPFT
+					|| a.ergebnis() == Verknuepfung.Ergebnis.SCHON_DEINER || a.ergebnis() == Verknuepfung.Ergebnis.ANDERER;
+			System.out.println("Verknüpfung über Ticket-Bot: Nutzer " + discordId + ", "
+					+ (echterTag ? a.tag() : "<Tag nicht geprüft>") + " → " + a.ergebnis());
 			final JSONObject aus = new JSONObject();
 			aus.put("ergebnis", a.ergebnis().name());
 			aus.put("tag", a.tag());
@@ -154,8 +176,13 @@ public class VerknuepfenHandler implements HttpHandler {
 				return null;
 			}
 			final Set<PosixFilePermission> rechte = Files.getPosixFilePermissions(geheimnisDatei);
-			if (rechte.contains(PosixFilePermission.GROUP_READ) || rechte.contains(PosixFilePermission.OTHERS_READ)) {
-				System.err.println("Verknüpfung: " + geheimnisDatei + " ist für andere lesbar – Endpunkt bleibt zu (chmod 600)");
+			final boolean fremdeRechte = rechte.stream().anyMatch(r -> r.name().startsWith("GROUP_")
+					|| r.name().startsWith("OTHERS_"));
+			final String besitzer = Files.getOwner(geheimnisDatei).getName();
+			if (fremdeRechte || !besitzer.equals(System.getProperty("user.name"))) {
+				// Wer die Datei schreiben darf, kann sich sein eigenes Geheimnis setzen.
+				System.err.println("Verknüpfung: " + geheimnisDatei + " gehört nicht allein diesem Dienst "
+						+ "– Endpunkt bleibt zu (chown, chmod 600)");
 				return null;
 			}
 			final String s = Files.readString(geheimnisDatei, StandardCharsets.UTF_8).strip();

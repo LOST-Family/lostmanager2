@@ -66,7 +66,11 @@ class VerknuepfenHttpTest extends WebBasis {
 		server.verknuepfenDatei = datei;
 		server.start();
 		port = server.boundPort();
-		Verknuepfung.setzeApiFuerTests(new Verknuepfung.Api() {
+		Verknuepfung.setzeApiFuerTests(STANDARD);
+	}
+
+	/** CoC-Attrappe: jeder Tag ist ein Account, nur {@link #SPIELER_TOKEN} passt. */
+	static final Verknuepfung.Api STANDARD = new Verknuepfung.Api() {
 			@Override
 			public ApiResponse spieler(String tag) {
 				return new ApiResponse(200, new JSONObject().put("tag", tag).put("name", "Probe").put("townHallLevel", 15)
@@ -79,8 +83,7 @@ class VerknuepfenHttpTest extends WebBasis {
 				return new ApiResponse(200, new JSONObject().put("token", token)
 						.put("status", SPIELER_TOKEN.equals(token) ? "ok" : "invalid").toString());
 			}
-		});
-	}
+		};
 
 	@AfterAll
 	static void stoppen() throws Exception {
@@ -210,7 +213,80 @@ class VerknuepfenHttpTest extends WebBasis {
 		Files.setPosixFilePermissions(kurz, PosixFilePermissions.fromString("rw-------"));
 		assertEquals(503, aufruf(new VerknuepfenHandler(kurz), "127.0.0.1", "POST", "zukurz",
 				rumpf(TAG, SPIELER_TOKEN, A)).status);
+		Path schreibbar = ordner.resolve("schreibbar");
+		Files.writeString(schreibbar, GEHEIM);
+		Files.setPosixFilePermissions(schreibbar, PosixFilePermissions.fromString("rw--w----"));
+		assertEquals(503, aufruf(new VerknuepfenHandler(schreibbar), "127.0.0.1", "POST", GEHEIM,
+				rumpf(TAG, SPIELER_TOKEN, A)).status, "für die Gruppe schreibbar reicht schon");
 		assertEquals(0, PRUEFUNGEN.get());
+	}
+
+	@Test
+	void hoechstensDreiGleichzeitig() throws Exception {
+		final java.util.concurrent.CountDownLatch drin = new java.util.concurrent.CountDownLatch(VerknuepfenHandler.GLEICHZEITIG);
+		final java.util.concurrent.CountDownLatch los = new java.util.concurrent.CountDownLatch(1);
+		Verknuepfung.setzeApiFuerTests(new Verknuepfung.Api() {
+			@Override
+			public ApiResponse spieler(String tag) {
+				drin.countDown();
+				try {
+					los.await();
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+				return new ApiResponse(404, "{}");
+			}
+
+			@Override
+			public ApiResponse tokenPruefen(String tag, String token) {
+				return new ApiResponse(400, "{}");
+			}
+		});
+		try {
+			final VerknuepfenHandler h = new VerknuepfenHandler(ordner.resolve("geheimnis"));
+			final java.util.List<Thread> faeden = new java.util.ArrayList<>();
+			final java.util.List<Integer> stati = new java.util.concurrent.CopyOnWriteArrayList<>();
+			for (int i = 0; i < VerknuepfenHandler.GLEICHZEITIG; i++) {
+				final String id = "9700000000000001" + (10 + i);
+				faeden.add(Thread.ofPlatform().start(() -> {
+					try {
+						stati.add(aufruf(h, "127.0.0.1", "POST", GEHEIM, rumpf(TAG, SPIELER_TOKEN, id)).status);
+					} catch (Exception e) {
+						stati.add(-1);
+					}
+				}));
+			}
+			assertTrue(drin.await(10, java.util.concurrent.TimeUnit.SECONDS));
+			assertEquals(503, aufruf(h, "127.0.0.1", "POST", GEHEIM, rumpf(TAG, SPIELER_TOKEN, B)).status,
+					"der vierte wartet nicht, er bekommt 503");
+			los.countDown();
+			for (Thread f : faeden) {
+				f.join();
+			}
+			assertEquals(java.util.List.of(200, 200, 200), stati);
+			assertEquals(200, aufruf(h, "127.0.0.1", "POST", GEHEIM, rumpf(TAG, SPIELER_TOKEN, B)).status,
+					"danach wieder frei");
+		} finally {
+			Verknuepfung.setzeApiFuerTests(STANDARD);
+		}
+	}
+
+	@Test
+	void tokenImTagFeldLandetNichtImJournal() throws Exception {
+		PrintStream out = System.out, err = System.err;
+		ByteArrayOutputStream puffer = new ByteArrayOutputStream();
+		PrintStream fang = new PrintStream(puffer, true, StandardCharsets.UTF_8);
+		System.setOut(fang);
+		System.setErr(fang);
+		try {
+			post(GEHEIM, rumpf("abcd9876zz", "egal", A)); // Token versehentlich ins Tag-Feld
+		} finally {
+			System.setOut(out);
+			System.setErr(err);
+		}
+		String alles = puffer.toString(StandardCharsets.UTF_8).toUpperCase();
+		assertFalse(alles.contains("ABCD9876ZZ"), "Tag-Feld im Journal: " + alles);
+		assertTrue(alles.contains("<TAG NICHT GEPRÜFT>"), alles);
 	}
 
 	@Test
