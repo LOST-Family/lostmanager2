@@ -1,18 +1,14 @@
 package lostmanager.commands.coc.links;
 
-import java.sql.Timestamp;
-import java.util.ArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import lostmanager.Bot;
-import lostmanager.datawrapper.AchievementData;
-import lostmanager.datawrapper.Player;
-import lostmanager.datawrapper.User;
-import lostmanager.dbutil.DBUtil;
 import lostmanager.util.MessageUtil;
+import lostmanager.verwaltung.Verknuepfung;
 import net.dv8tion.jda.api.entities.Member;
+import net.dv8tion.jda.api.entities.Role;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
 import net.dv8tion.jda.api.interactions.commands.OptionMapping;
@@ -45,79 +41,46 @@ public class verify extends ListenerAdapter {
 				return;
 			}
 
-			String tag = tagOption.getAsString().toUpperCase().replaceAll("O", "0");
-			if (!tag.startsWith("#")) {
-				tag = "#" + tag;
-			}
-			String apitoken = apitokenoption.getAsString();
-			User userexecuted = new User(event.getUser().getId());
-			String userid = userexecuted.getUserID();
-			Player p = new Player(tag);
-
-			if (p.AccExists()) {
-				String playername = p.getNameAPI();
-				if (!p.IsLinked()) {
-					if (p.verifyCocTokenAPI(apitoken)) {
-						DBUtil.executeUpdate("INSERT INTO players (coc_tag, discord_id, name) VALUES (?, ?, ?)", tag,
-								userid, playername);
-						Player player = new Player(tag);
-						
-						// Save initial wins data for newly linked player
-						try {
-							// Use current time as timestamp since player was just linked
-							Timestamp now = new Timestamp(System.currentTimeMillis());
-							player.addAchievementDataToDB(AchievementData.Type.WINS, now);
-						} catch (Exception e) {
-							System.err.println("Error saving initial wins for player " + tag + ": " + e.getMessage());
+			// Prüfen und Verknüpfen: eine Logik mit dem Ticket-Bot-Weg (Verknuepfung, 26.12.2026).
+			String userid = event.getUser().getId();
+			Verknuepfung.Antwort a = Verknuepfung.pruefeUndVerknuepfe(tagOption.getAsString(),
+					apitokenoption.getAsString(), userid);
+			String tag = a.tag();
+			String desc;
+			MessageUtil.EmbedType typ = MessageUtil.EmbedType.ERROR;
+			switch (a.ergebnis()) {
+				case VERKNUEPFT -> {
+					desc = "Der Spieler " + MessageUtil.unformat(a.name() + " (" + tag + ")")
+							+ " wurde erfolgreich mit dem User <@" + userid + "> verknüpft.";
+					typ = MessageUtil.EmbedType.SUCCESS;
+					if (a.anzahlKonten() == 1) {
+						Member member = event.getGuild().getMemberById(userid);
+						if (member != null) {
+							member.modifyNickname(a.name()).queue(null, e -> {});
+							Role verified = Bot.verified_roleid == null ? null
+									: event.getGuild().getRoleById(Bot.verified_roleid);
+							if (verified != null && !member.getRoles().contains(verified))
+								event.getGuild().addRoleToMember(member, verified).queue();
 						}
-						
-						String desc = "Der Spieler " + MessageUtil.unformat(player.getInfoStringDB())
-								+ " wurde erfolgreich mit dem User <@" + userid + "> verknüpft.";
-						ArrayList<Player> linkedaccs = userexecuted.refreshData().getAllLinkedAccounts();
-						if (linkedaccs.size() == 1) {
-							Member member = event.getGuild().getMemberById(userid);
-							member.modifyNickname(playername).queue();
-							if (!member.getRoles().contains(event.getGuild().getRoleById(Bot.verified_roleid)))
-								event.getGuild().addRoleToMember(member, event.getGuild().getRoleById(Bot.verified_roleid))
-										.queue();
-						}
-						event.getHook()
-								.editOriginalEmbeds(MessageUtil.buildEmbed(title, desc, MessageUtil.EmbedType.SUCCESS))
-								.queue(sentMessage -> {
-									scheduler.schedule(() -> {
-										sentMessage.delete().queue(null, e -> {});
-									}, 120, TimeUnit.SECONDS);
-								});
-					} else {
-						String desc = "Der API-Token passt nicht zu dem Account.";
-						event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title, desc, MessageUtil.EmbedType.ERROR))
-								.queue(sentMessage -> {
-									scheduler.schedule(() -> {
-										sentMessage.delete().queue(null, e -> {});
-									}, 120, TimeUnit.SECONDS);
-								});
 					}
-				} else {
-					Player player = new Player(tag);
-					String linkeduserid = player.getUser().getUserID();
-					String desc = "Der Spieler " + MessageUtil.unformat(player.getInfoStringDB()) + " ist bereits mit <@"
-							+ linkeduserid + "> verknüpft. Bitte einen Vize-Anführer, den Account zu entlinken.";
-					event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title, desc, MessageUtil.EmbedType.ERROR))
-							.queue(sentMessage -> {
-								scheduler.schedule(() -> {
-									sentMessage.delete().queue(null, e -> {});
-								}, 120, TimeUnit.SECONDS);
-							});
 				}
-			} else {
-				String desc = "Der Spieler mit dem Tag " + tag + " existiert nicht oder es ist ein API-Fehler aufgetreten.";
-				event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title, desc, MessageUtil.EmbedType.ERROR))
-						.queue(sentMessage -> {
-							scheduler.schedule(() -> {
-								sentMessage.delete().queue(null, e -> {});
-							}, 120, TimeUnit.SECONDS);
-						});
+				case SCHON_DEINER, ANDERER -> {
+					String linkeduserid = a.ergebnis() == Verknuepfung.Ergebnis.SCHON_DEINER ? userid
+							: a.verknuepftMit();
+					desc = "Der Spieler " + MessageUtil.unformat(a.name() + " (" + tag + ")") + " ist bereits mit <@"
+							+ linkeduserid + "> verknüpft. Bitte einen Vize-Anführer, den Account zu entlinken.";
+				}
+				case TOKEN_FALSCH -> desc = "Der API-Token passt nicht zu dem Account.";
+				case TAG_UNBEKANNT -> desc = "Der Spieler mit dem Tag " + MessageUtil.unformat(tag) + " existiert nicht.";
+				case API_GESTOERT -> desc = "Die Clash-of-Clans-API antwortet gerade nicht (Wartung?). Bitte versuche es gleich noch einmal.";
+				default -> desc = "Das hat gerade nicht geklappt. Bitte versuche es gleich noch einmal.";
 			}
+			event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title, desc, typ))
+					.queue(sentMessage -> {
+						scheduler.schedule(() -> {
+							sentMessage.delete().queue(null, e -> {});
+						}, 120, TimeUnit.SECONDS);
+					});
 		}, "VerifyCommand-" + event.getUser().getId()).start();
 
 	}

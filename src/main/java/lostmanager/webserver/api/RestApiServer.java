@@ -48,6 +48,8 @@ public class RestApiServer {
     private final String apiToken;
     private final boolean allowNoAuth;
     private final String allowedOrigin;
+    /** Geheimnisdatei für POST /api/verknuepfen ({@link VerknuepfenHandler}). */
+    java.nio.file.Path verknuepfenDatei = VerknuepfenHandler.standardDatei();
 
     public RestApiServer(int port) {
         this(port, System.getenv("REST_API_TOKEN"), "true".equalsIgnoreCase(System.getenv("REST_API_ALLOW_NO_AUTH")),
@@ -80,6 +82,8 @@ public class RestApiServer {
         // Register API endpoints
         // Note: More specific paths should be registered before more general paths
         server.createContext("/api/manage/", new ManagementApiHandler(apiToken));
+        // Ticket-Bot: Bewerber im Ticket verifizieren (eigenes Geheimnis, nur lokal; ticket-verify 26.12.2026)
+        server.createContext("/api/verknuepfen", new VerknuepfenHandler(verknuepfenDatei));
         server.createContext("/api/clans/", new ClanSpecificHandler());
         server.createContext("/api/clans", new ClansHandler());
         server.createContext("/api/sideclans", new SideclansHandler());

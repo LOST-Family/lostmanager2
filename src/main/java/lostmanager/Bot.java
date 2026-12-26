@@ -823,6 +823,7 @@ public class Bot extends ListenerAdapter {
 
 		classes.add(new Bot());
 		classes.add(new verify());
+		classes.add(new lostmanager.util.BeitrittVerknuepft());
 		classes.add(new link());
 		classes.add(new unlink());
 		classes.add(new relink());
