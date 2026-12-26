@@ -3877,10 +3877,14 @@ public class ListeningEvent {
 		java.sql.Timestamp now = java.sql.Timestamp.from(java.time.Instant.now());
 		java.sql.Timestamp expires = lostmanager.util.KickpunktAblauf.ablaufAb(now.toInstant(), daysExpire);
 
-		Tuple<Long, Integer> result = DBUtil.executeUpdate(
+		final int menge = amount;
+		final String grund = reason;
+		final String botId = Bot.getJda().getSelfUser().getId();
+		// über die gemeinsame Stelle: prüft danach die DM-Schwelle des Clans (KickpunktSchwelle)
+		Tuple<Long, Integer> result = lostmanager.util.KickpunktSchwelle.aendern(player.getTag(), () -> DBUtil.executeUpdate(
 				"INSERT INTO kickpoints (player_tag, date, amount, description, created_by_discord_id, created_at, expires_at, clan_tag, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-				player.getTag(), now, amount, reason, Bot.getJda().getSelfUser().getId(), now, expires,
-				clan.getTag(), now);
+				player.getTag(), now, menge, grund, botId, now, expires,
+				clan.getTag(), now));
 
 		if (result == null) {
 			System.err.println("Error: Failed to add kickpoint for player " + player.getTag() +

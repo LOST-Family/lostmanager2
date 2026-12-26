@@ -64,7 +64,9 @@ public class kpremove extends ListenerAdapter {
 		String desc = "";
 
 		if (kp.getDescription() != null) {
-			var geloescht = DBUtil.executeUpdate("DELETE FROM kickpoints WHERE id = ?", id);
+			// über die gemeinsame Stelle: setzt den DM-Merker zurück, wenn die Summe unter die Schwelle fällt
+			var geloescht = lostmanager.util.KickpunktSchwelle.aendern(kp.getPlayer().getTag(),
+					() -> DBUtil.executeUpdate("DELETE FROM kickpoints WHERE id = ?", id));
 			if (geloescht == null || geloescht.getSecond() == null || geloescht.getSecond() < 1) {
 				// DBUtil.executeUpdate schluckt SQL-Fehler und liefert null: nicht "gelöscht" melden
 				event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,

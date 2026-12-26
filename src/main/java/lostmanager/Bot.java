@@ -2224,6 +2224,9 @@ public class Bot extends ListenerAdapter {
 
 		// Perfect Day / Trophy Hunt / Rolle Trophyhunt, eigener Takt (lostmanager.legend).
 		lostmanager.legend.LegendWertung.start();
+
+		// DM ab Kickpunkt-Schwelle: Rundlauf für vordatierte/abgelaufene Kickpunkte (util.KickpunktSchwelle).
+		lostmanager.util.KickpunktSchwelle.start();
 	}
 
 	public void stopScheduler() {

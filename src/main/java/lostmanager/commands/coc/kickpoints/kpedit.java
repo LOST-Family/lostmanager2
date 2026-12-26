@@ -143,16 +143,18 @@ public class kpedit extends ListenerAdapter {
 				OffsetDateTime alterAblauf = kp.getExpirationDate();
 				OffsetDateTime neuerAblauf = KickpunktAblauf.mitDatumVerschoben(kp.getDate(), alterAblauf, localdate);
 
-				Tuple<Long, Integer> result;
-				if (neuerAblauf != null) {
-					result = DBUtil.executeUpdate(
-							"UPDATE kickpoints SET description = ?, amount = ?, date = ?, expires_at = ?, updated_at = ? WHERE id = ?",
-							reason, amount, timestampcreated, Timestamp.from(neuerAblauf.toInstant()), timestampnow, id);
-				} else {
-					result = DBUtil.executeUpdate(
-							"UPDATE kickpoints SET description = ?, amount = ?, date = ?, updated_at = ? WHERE id = ?",
-							reason, amount, timestampcreated, timestampnow, id);
-				}
+				final int menge = amount;
+				final String grund = reason;
+				lostmanager.datawrapper.Player kpSpieler = kp.getPlayer();
+				// über die gemeinsame Stelle: prüft danach die DM-Schwelle des Clans (KickpunktSchwelle)
+				Tuple<Long, Integer> result = lostmanager.util.KickpunktSchwelle.aendern(
+						kpSpieler == null ? null : kpSpieler.getTag(), () -> neuerAblauf != null
+								? DBUtil.executeUpdate(
+										"UPDATE kickpoints SET description = ?, amount = ?, date = ?, expires_at = ?, updated_at = ? WHERE id = ?",
+										grund, menge, timestampcreated, Timestamp.from(neuerAblauf.toInstant()), timestampnow, id)
+								: DBUtil.executeUpdate(
+										"UPDATE kickpoints SET description = ?, amount = ?, date = ?, updated_at = ? WHERE id = ?",
+										grund, menge, timestampcreated, timestampnow, id));
 
 				if (result == null || result.getSecond() == null || result.getSecond() < 1) {
 					event.getHook().editOriginalEmbeds(MessageUtil.buildEmbed(title,
