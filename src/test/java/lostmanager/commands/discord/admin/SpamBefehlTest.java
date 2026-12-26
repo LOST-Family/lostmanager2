@@ -67,6 +67,9 @@ class SpamBefehlTest extends RollenBasis {
 
 	@AfterEach
 	void journalZurueck() {
+		if (altOut == null) {
+			return; // Test übersprungen (keine Wegwerf-Datenbank): nichts umgebogen
+		}
 		System.setOut(altOut);
 		System.setErr(altErr);
 	}

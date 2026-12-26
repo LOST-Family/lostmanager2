@@ -29,7 +29,7 @@ class KpAddTest extends KpBasis {
 		assertEquals("3", l.feld("amount"), "Anzahl aus der Vorlage");
 		assertEquals("CW vergessen", l.feld("reason"));
 		assertEquals(SPIELER_A, l.feld("tag"));
-		assertEquals(java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy")),
+		assertEquals(java.time.LocalDate.now(java.time.ZoneId.of("Europe/Berlin")).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy")),
 				l.feld("date"));
 	}
 
