@@ -3,9 +3,27 @@
             "Cases": {
                 "name": "Bauhütten",
                 "CasesStrict": [{
+                    "name": "Hat 4 oder mehr Bauhütten",
+                    "NurClans": ["2LU2V2LPU"],
+                    "Bis": "2027-02-28",
+                    "IfMoreThan": {
+                        "type": "count",
+                        "allowed": 3,
+                        "elements": [{
+                            "type": "element",
+                            "name": "Builders Hut",
+                            "id": "1000015"
+                        }]
+                    }
+                }]
+            }
+        },{
+            "Cases": {
+                "name": "Bauhütten",
+                "CasesStrict": [{
                     "name": "Hat 5 oder mehr Bauhütten",
-                    "NurClans": [],
-                    "Bis": "2027-03-31",
+                    "NurClans": ["2LU2V2LPU"],
+                    "Bis": "2027-03-29",
                     "IfMoreThan": {
                         "type": "count",
                         "allowed": 4,
@@ -18,7 +36,7 @@
                 }]
             }
         }
-    ],
+    ],    
     "Conditions": [{
             "Cases": {
                 "name": "Oct. 2023 Event",
@@ -1907,7 +1925,7 @@
                         "elements": [{
                                 "type": "element",
                                 "name": "Shield Brooch Equipment",
-                                "id": "90000063"
+                                "id": "90000062"
                             },{
                                 "type": "element",
                                 "name": "Collection Case Deco",
@@ -1923,7 +1941,7 @@
                                 "elements": [{
                                     "type": "element",
                                     "name": "Shield Brooch Equipment",
-                                    "id": "90000063"
+                                    "id": "90000062"
                                 },{
                                     "type": "element",
                                     "name": "Collection Case Deco",
