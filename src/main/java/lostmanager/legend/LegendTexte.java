@@ -195,6 +195,15 @@ public final class LegendTexte {
 	 */
 	public static List<String> saisonAbschluss(List<String> pings, int nummer, List<PdZeile> zeilen,
 			List<String> sieger, boolean ohneBelohnung, boolean neuOhne, String neuBonus) {
+		return saisonAbschluss(pings, nummer, zeilen, sieger, ohneBelohnung, neuOhne, neuBonus, List.of());
+	}
+
+	/**
+	 * Wie oben; {@code gesperrt} (je Zeile, darf kürzer sein) markiert Vorsaison-Sieger,
+	 * die vor dem Gewinner stehen und für den Gold Pass gesperrt sind.
+	 */
+	public static List<String> saisonAbschluss(List<String> pings, int nummer, List<PdZeile> zeilen,
+			List<String> sieger, boolean ohneBelohnung, boolean neuOhne, String neuBonus, List<Boolean> gesperrt) {
 		List<String> kopf = new ArrayList<>();
 		StringBuilder ping = new StringBuilder();
 		for (String id : pings) {
@@ -218,11 +227,13 @@ public final class LegendTexte {
 		List<String> liste = new ArrayList<>();
 		for (int i = 0; i < zeilen.size(); i++) {
 			PdZeile z = zeilen.get(i);
+			String sperre = i < gesperrt.size() && gesperrt.get(i)
+					? " · Vorsaison-Sieger, für den Gold Pass gesperrt" : "";
 			if (i < 3) {
-				liste.add("> " + rangZeichen(i + 1) + " **" + name(z.name()) + "** → **" + z.gesamt() + "**");
+				liste.add("> " + rangZeichen(i + 1) + " **" + name(z.name()) + "** → **" + z.gesamt() + "**" + sperre);
 			} else {
 				liste.add("> " + (i < ZIFFERN.length ? ZIFFERN[i] : (i + 1) + ".") + " " + name(z.name()) + " → "
-						+ z.gesamt());
+						+ z.gesamt() + sperre);
 			}
 		}
 
@@ -234,6 +245,8 @@ public final class LegendTexte {
 				fuss.add("> 🥇 Glückwunsch an **" + name(sieger.get(0))
 						+ "**, du hast den **Gold Pass (GP)** gewonnen! 🎉");
 				fuss.add("> 🎫 Mach dafür bitte ein Orga-Ticket in " + ORGA_TICKET + " auf.");
+				fuss.add("> ⛔ Als Gewinner bist du in der **nächsten** Season für den GP gesperrt und kannst erst in der "
+						+ "**übernächsten** wieder gewinnen.");
 			} else {
 				List<String> namen = new ArrayList<>();
 				for (String n : sieger) {

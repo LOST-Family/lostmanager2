@@ -75,7 +75,7 @@ public final class LegendWertung {
 	static final String HUNT_KANAL = env("TROPHYHUNT_KANAL", "1564398226222747810");
 	static final String ROLLE = env("TROPHYHUNT_ROLLE_ID", "");
 	static final Set<String> ROLLEN_AUSNAHMEN = LegendRegeln.rollenAusnahmen(env("TROPHYHUNT_ROLLE_AUSNAHMEN", ""));
-	static final String OHNE_BELOHNUNG = env("PERFECTDAY_OHNE_BELOHNUNG", "");
+	static volatile String OHNE_BELOHNUNG = env("PERFECTDAY_OHNE_BELOHNUNG", "");
 	static final String AUSSCHLUSS = env("PERFECTDAY_AUSSCHLUSS", "");
 	static final LocalDate ERSTER_TAG = LocalDate.parse(env("PERFECTDAY_ERSTER_TAG", "2026-11-16"));
 	static final LegendRegeln.Bonus BONUS = LegendRegeln.Bonus.aus(env("PERFECTDAY_BONUS_STUFEN", ""),
@@ -163,7 +163,9 @@ public final class LegendWertung {
 				"CREATE TABLE IF NOT EXISTS legend_meldung (art TEXT NOT NULL, schluessel TEXT NOT NULL, "
 						+ "gepostet TIMESTAMPTZ NOT NULL DEFAULT now(), nachrichten TEXT, PRIMARY KEY (art, schluessel))",
 				"CREATE TABLE IF NOT EXISTS trophyhunt_sieger (monat TEXT PRIMARY KEY, player_tag TEXT NOT NULL, "
-						+ "discord_id TEXT, name TEXT, pokale INT, eingetragen TIMESTAMPTZ NOT NULL DEFAULT now())" };
+						+ "discord_id TEXT, name TEXT, pokale INT, eingetragen TIMESTAMPTZ NOT NULL DEFAULT now())",
+				"CREATE TABLE IF NOT EXISTS perfectday_sieger (saison BIGINT PRIMARY KEY, player_tag TEXT NOT NULL, "
+						+ "discord_id TEXT, name TEXT, punkte INT, eingetragen TIMESTAMPTZ DEFAULT now())" };
 		try (Statement st = Connection.getConnection().createStatement()) {
 			for (String s : sql) {
 				st.executeUpdate(s);
@@ -1010,11 +1012,28 @@ public final class LegendWertung {
 		if (f == null) {
 			return;
 		}
-		List<String> texte = saisonAbschlussTexte(f[0], f[1], LocalDate.ofEpochDay(f[2]));
-		if (texte.isEmpty()) {
+		SaisonErgebnis e = saisonAbschlussErgebnis(f[0], f[1], LocalDate.ofEpochDay(f[2]));
+		if (e.texte().isEmpty()) {
 			return;
 		}
-		postenMitPings("perfectday-abschluss", String.valueOf(f[0]), PD_KANAL, texte);
+		boolean gepostet = postenMitPings("perfectday-abschluss", String.valueOf(f[0]), PD_KANAL, e.texte());
+		if (!gepostet || TROCKEN || !e.mitBelohnung()) {
+			return;
+		}
+		if (e.siegerTag() != null) {
+			DBUtil.executeUpdate("INSERT INTO perfectday_sieger (saison, player_tag, discord_id, name, punkte) "
+					+ "VALUES (?,?,?,?,?) ON CONFLICT (saison) DO NOTHING", f[0], e.siegerTag(), e.siegerDiscord(),
+					e.siegerName(), e.siegerPunkte());
+		} else if (e.gleichstand()) {
+			System.out.println("Perfect Day: Gleichstand, Sieger für die Sperre von Hand eintragen (Saison " + f[0] + ")");
+		}
+	}
+
+	/**
+	 * @param siegerTag {@code null}, wenn nicht genau ein Sieger (Gleichstand oder alle gesperrt)
+	 */
+	record SaisonErgebnis(List<String> texte, boolean mitBelohnung, boolean gleichstand, String siegerTag,
+			String siegerDiscord, String siegerName, int siegerPunkte) {
 	}
 
 	/**
@@ -1053,9 +1072,13 @@ public final class LegendWertung {
 	}
 
 	static List<String> saisonAbschlussTexte(long saison, long naechste, LocalDate letzter) {
+		return saisonAbschlussErgebnis(saison, naechste, letzter).texte();
+	}
+
+	static SaisonErgebnis saisonAbschlussErgebnis(long saison, long naechste, LocalDate letzter) {
 		List<Roh> roh = perfectDayRanglisteRoh(saison, letzter, AUSSCHLUSS, BONUS);
 		if (roh.isEmpty()) {
-			return List.of();
+			return new SaisonErgebnis(List.of(), false, false, null, null, null, 0);
 		}
 		Long nummer = DBUtil.getValueFromSQL("SELECT count(DISTINCT saison) FROM legend_tageswert WHERE liga = ? "
 				+ "AND saison > 0 AND saison <= ? AND legend_tag >= ?", Long.class, LegendRegeln.LIGA_1, saison,
@@ -1070,11 +1093,42 @@ public final class LegendWertung {
 		for (Roh r : roh) {
 			zeilen.add(new LegendTexte.PdZeile(r.name(), r.gesamt(), r.gestern(), r.unvoll(), r.bonusGestern()));
 		}
-		List<String> sieger = new ArrayList<>();
-		for (Roh r : roh) {
-			if (r.gleichAuf(roh.get(0))) {
-				sieger.add(r.name());
+		// Der Sieger der unmittelbar vorigen Saison kann nicht gewinnen – als Person, also auch
+		// nicht mit einem anderen Account. Die Rangliste bleibt sportlich unverändert.
+		String sperrTag = null;
+		String sperrDiscord = null;
+		if (!ohne) {
+			Long vorige = DBUtil.getValueFromSQL("SELECT max(saison) FROM legend_tageswert WHERE liga = ? "
+					+ "AND saison > 0 AND saison < ? AND legend_tag >= ?", Long.class, LegendRegeln.LIGA_1, saison,
+					ERSTER_TAG);
+			if (vorige != null) {
+				sperrTag = DBUtil.getValueFromSQL("SELECT player_tag FROM perfectday_sieger WHERE saison = ?",
+						String.class, vorige);
+				sperrDiscord = DBUtil.getValueFromSQL("SELECT discord_id FROM perfectday_sieger WHERE saison = ?",
+						String.class, vorige);
 			}
+		}
+		List<Boolean> gesperrt = new ArrayList<>();
+		List<Integer> siegerIdx = new ArrayList<>();
+		for (int i = 0; i < roh.size(); i++) {
+			Roh r = roh.get(i);
+			boolean g = false;
+			if (sperrTag != null) {
+				g = r.tag().equals(sperrTag) || (sperrDiscord != null && sperrDiscord.equals(discordVon(r.tag())));
+			}
+			gesperrt.add(g);
+			if (!g && (siegerIdx.isEmpty() || r.gleichAuf(roh.get(siegerIdx.get(0))))) {
+				siegerIdx.add(i);
+			}
+		}
+		List<String> sieger = new ArrayList<>();
+		for (int i : siegerIdx) {
+			sieger.add(roh.get(i).name());
+		}
+		// Hinweis nur an gesperrten Zeilen, die vor dem Gewinner stehen.
+		int grenze = siegerIdx.isEmpty() ? roh.size() : siegerIdx.get(0);
+		for (int i = grenze; i < gesperrt.size(); i++) {
+			gesperrt.set(i, false);
 		}
 		// Pings: alle Gewerteten dieser Saison und alle, die jetzt verknüpft in Legend I sind.
 		Set<String> tags = new HashSet<>();
@@ -1091,7 +1145,13 @@ public final class LegendWertung {
 			}
 		}
 		int n = nummer == null || nummer < 1 ? 1 : nummer.intValue();
-		return LegendTexte.saisonAbschluss(new ArrayList<>(ids), n, zeilen, sieger, ohne, neuOhne, neuBonus);
+		List<String> texte = LegendTexte.saisonAbschluss(new ArrayList<>(ids), n, zeilen, sieger, ohne, neuOhne,
+				neuBonus, gesperrt);
+		if (siegerIdx.size() == 1) {
+			Roh w = roh.get(siegerIdx.get(0));
+			return new SaisonErgebnis(texte, !ohne, false, w.tag(), discordVon(w.tag()), w.name(), w.gesamt());
+		}
+		return new SaisonErgebnis(texte, !ohne, siegerIdx.size() > 1, null, null, null, 0);
 	}
 
 	static List<LegendTexte.PdZeile> perfectDayRangliste(long saison, LocalDate tag) {

@@ -132,7 +132,9 @@ class LegendTexteTest {
 				+ "> 16. not Sweaty → 136\n> 17. ᗰᘎᒪᗰツ → 119\n> 18. bankzy → 23\n\n"
 				+ "## 🎁 Gewinner\n"
 				+ "> 🥇 Glückwunsch an **Vendetta**, du hast den **Gold Pass (GP)** gewonnen! 🎉\n"
-				+ "> 🎫 Mach dafür bitte ein Orga-Ticket in <#1125390132007149701> auf.\n\n"
+				+ "> 🎫 Mach dafür bitte ein Orga-Ticket in <#1125390132007149701> auf.\n"
+				+ "> ⛔ Als Gewinner bist du in der **nächsten** Season für den GP gesperrt und kannst erst in der "
+				+ "**übernächsten** wieder gewinnen.\n\n"
 				+ "## 🔄 Season 2 startet jetzt\n"
 				+ "> <:arrowBlue:1069305112452931786> Die nächste Season läuft ab sofort, alle starten wieder bei 0.\n"
 				+ "> <:arrowBlue:1069305112452931786> Tagespunkte = Angriffspokale ÷ 10 + Bonuspunkte\n"
@@ -141,6 +143,19 @@ class LegendTexteTest {
 				+ "Danke an alle, die mitgemacht haben! 💪 Weiter pushen und holt euch Season 2! "
 				+ "<:Pepe_Love:1117480436608802976>";
 		assertEquals(erwartet, t.get(0));
+	}
+
+	@Test
+	void saisonAbschlussSperrhinweisNurVorDemGewinner() {
+		List<PdZeile> zeilen = List.of(new PdZeile("Alt", 90, 0, false), new PdZeile("Neu", 80, 0, false),
+				new PdZeile("Alt2", 70, 0, false));
+		String s = String.join("\n", LegendTexte.saisonAbschluss(List.of(), 3, zeilen, List.of("Neu"), false, false,
+				null, List.of(true, false, true)));
+		assertTrue(s.contains("**Alt** → **90** · Vorsaison-Sieger, für den Gold Pass gesperrt"), s);
+		assertTrue(s.contains("Glückwunsch an **Neu**"), s);
+		// Gleichstand: kein Sperrsatz unter dem Gewinner
+		s = String.join("\n", LegendTexte.saisonAbschluss(List.of(), 3, zeilen, List.of("Neu", "X"), false, false, null));
+		assertFalse(s.contains("⛔"), s);
 	}
 
 	@Test

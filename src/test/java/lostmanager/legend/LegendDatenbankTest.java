@@ -65,7 +65,7 @@ class LegendDatenbankTest {
 		DBUtil.executeUpdate("CREATE TABLE IF NOT EXISTS clan_members (clan_tag TEXT, player_tag TEXT PRIMARY KEY, clan_role TEXT, added_by_discord_id TEXT, joined_at TIMESTAMP)");
 		LegendWertung.tabellen();
 		for (String t : List.of("legend_spieler", "legend_beobachtung", "legend_tageswert", "legend_stichprobe",
-				"legend_korrektur", "legend_meldung", "trophyhunt_sieger", "players", "clans", "clan_members")) {
+				"legend_korrektur", "legend_meldung", "trophyhunt_sieger", "perfectday_sieger", "players", "clans", "clan_members")) {
 			DBUtil.executeUpdate("DELETE FROM " + t);
 		}
 	}
@@ -449,6 +449,108 @@ class LegendDatenbankTest {
 		DBUtil.executeUpdate("INSERT INTO legend_meldung (art, schluessel) VALUES ('perfectday-abschluss', ?)",
 				String.valueOf(s1));
 		assertNull(LegendWertung.saisonAbschlussFaellig(nach, false));
+	}
+
+	static final long VOR_SAISON = SAISON - 2419200L; // 28 Tage vor SAISON
+	static final LocalDate D29 = LocalDate.of(2026, 11, 29);
+
+	/** Anna (#A, #A2 = Zweitaccount, gleiche Discord-ID), Bert, Carl; Vorsaison mit Annas Sieg eingetragen. */
+	private void sperreAufbau(int a2, int b, int c) {
+		DBUtil.executeUpdate("INSERT INTO players (coc_tag, discord_id, name) VALUES ('#A', '100001', 'Anna'), "
+				+ "('#A2', '100001', 'Anna2'), ('#B', '100002', 'Bert'), ('#C', '100003', 'Carl')");
+		LegendWertung.buchen("#A", "Anna", LegendRegeln.LIGA_1, VOR_SAISON, Map.of(LocalDate.of(2026, 11, 17), 320), 8, 0, false);
+		DBUtil.executeUpdate("INSERT INTO perfectday_sieger (saison, player_tag, discord_id, name, punkte) VALUES (?, '#A', '100001', 'Anna', 62)",
+				VOR_SAISON);
+		LegendWertung.buchen("#A2", "Anna2", LegendRegeln.LIGA_1, SAISON, Map.of(D29, a2), 8, 0, false);
+		LegendWertung.buchen("#B", "Bert", LegendRegeln.LIGA_1, SAISON, Map.of(D29, b), 8, 0, false);
+		LegendWertung.buchen("#C", "Carl", LegendRegeln.LIGA_1, SAISON, Map.of(D29, c), 8, 0, false);
+	}
+
+	private String abschluss() {
+		return String.join("\n", LegendWertung.saisonAbschlussTexte(SAISON, 1796014800L, D29));
+	}
+
+	@Test
+	void sperreVorsaisonSiegerUeberZweitaccountNachruecken() {
+		sperreAufbau(320, 300, 280);
+		String text = abschluss();
+		assertTrue(text.contains("> 🥇 **Anna2** → **32** · Vorsaison-Sieger, für den Gold Pass gesperrt"), text);
+		assertTrue(text.contains("Glückwunsch an **Bert**"), text);
+		assertTrue(text.contains("⛔ Als Gewinner bist du in der **nächsten** Season"), text);
+		assertFalse(text.contains("Carl → 28 · Vorsaison"), text);
+		LegendWertung.SaisonErgebnis e = LegendWertung.saisonAbschlussErgebnis(SAISON, 1796014800L, D29);
+		assertEquals("#B", e.siegerTag());
+		assertEquals("100002", e.siegerDiscord());
+		assertEquals(30, e.siegerPunkte());
+	}
+
+	@Test
+	void sperreGleichstandHinterGesperrtem() {
+		sperreAufbau(320, 300, 300);
+		String text = abschluss();
+		assertTrue(text.contains("Vorsaison-Sieger"), text);
+		assertTrue(text.contains("Gleichstand an der Spitze: **Bert** und **Carl**"), text);
+		assertFalse(text.contains("⛔"), text);
+		LegendWertung.SaisonErgebnis e = LegendWertung.saisonAbschlussErgebnis(SAISON, 1796014800L, D29);
+		assertNull(e.siegerTag());
+		assertTrue(e.gleichstand());
+	}
+
+	@Test
+	void sperreGleichstandMitGesperrtemAnDerSpitzeZaehltNicht() {
+		// Anna2 und Bert punktgleich, Anna2 gesperrt: Bert gewinnt allein
+		sperreAufbau(300, 300, 100);
+		String text = abschluss();
+		assertTrue(text.contains("Glückwunsch an **Bert**"), text);
+		assertFalse(text.contains("Gleichstand"), text);
+	}
+
+	@Test
+	void sperreAlleGesperrtKeinGewinner() {
+		DBUtil.executeUpdate("INSERT INTO players (coc_tag, discord_id, name) VALUES ('#A', '100001', 'Anna'), ('#A2', '100001', 'Anna2')");
+		DBUtil.executeUpdate("INSERT INTO perfectday_sieger (saison, player_tag, discord_id, name, punkte) VALUES (?, '#A', '100001', 'Anna', 62)",
+				VOR_SAISON);
+		LegendWertung.buchen("#A", "Anna", LegendRegeln.LIGA_1, VOR_SAISON, Map.of(LocalDate.of(2026, 11, 17), 320), 8, 0, false);
+		LegendWertung.buchen("#A", "Anna", LegendRegeln.LIGA_1, SAISON, Map.of(D29, 300), 8, 0, false);
+		LegendWertung.buchen("#A2", "Anna2", LegendRegeln.LIGA_1, SAISON, Map.of(D29, 310), 8, 0, false);
+		String text = abschluss();
+		assertFalse(text.contains("Gewinner") || text.contains("Glückwunsch") || text.contains("Gleichstand"), text);
+		assertTrue(text.contains("Anna2** → **31** · Vorsaison-Sieger"), text);
+		LegendWertung.SaisonErgebnis e = LegendWertung.saisonAbschlussErgebnis(SAISON, 1796014800L, D29);
+		assertNull(e.siegerTag());
+		assertFalse(e.gleichstand());
+	}
+
+	@Test
+	void sperreVorvorsaisonSperrtNicht() {
+		sperreAufbau(320, 300, 280);
+		// Annas Sieg liegt zwei Saisons zurück: eine dazwischenliegende Saison ohne Eintrag
+		DBUtil.executeUpdate("UPDATE perfectday_sieger SET saison = ?", VOR_SAISON - 2419200L);
+		String text = abschluss();
+		assertFalse(text.contains("Vorsaison-Sieger"), text);
+		assertTrue(text.contains("Glückwunsch an **Anna2**"), text);
+	}
+
+	@Test
+	void sperreSaisonOhneBelohnungSperrtNicht() {
+		// Season 2 (ab 30.11.) deckt den 24.12. ab; mit PERFECTDAY_OHNE_BELOHNUNG=keine gilt sie als belohnt
+		long s2 = 1796014800L;
+		DBUtil.executeUpdate("INSERT INTO players (coc_tag, discord_id, name) VALUES ('#A', '100001', 'Anna'), ('#B', '100002', 'Bert')");
+		LegendWertung.buchen("#A", "Anna", LegendRegeln.LIGA_1, SAISON, Map.of(D29, 100), 8, 0, false);
+		DBUtil.executeUpdate("INSERT INTO perfectday_sieger (saison, player_tag, discord_id, name, punkte) VALUES (?, '#A', '100001', 'Anna', 62)", SAISON);
+		LocalDate d27 = LocalDate.of(2026, 12, 27);
+		LegendWertung.buchen("#A", "Anna", LegendRegeln.LIGA_1, s2, Map.of(d27, 320), 8, 0, false);
+		LegendWertung.buchen("#B", "Bert", LegendRegeln.LIGA_1, s2, Map.of(d27, 300), 8, 0, false);
+		String vorher = LegendWertung.OHNE_BELOHNUNG;
+		LegendWertung.OHNE_BELOHNUNG = "2026-11-30";
+		try {
+			LegendWertung.SaisonErgebnis e = LegendWertung.saisonAbschlussErgebnis(s2, s2 + 2419200L, d27);
+			String text = String.join("\n", e.texte());
+			assertFalse(text.contains("Vorsaison-Sieger") || text.contains("Gold Pass"), text);
+			assertFalse(e.mitBelohnung());
+		} finally {
+			LegendWertung.OHNE_BELOHNUNG = vorher;
+		}
 	}
 
 	@Test

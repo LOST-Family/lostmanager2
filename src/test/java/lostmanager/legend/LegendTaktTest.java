@@ -103,7 +103,7 @@ class LegendTaktTest extends RollenBasis {
 	void legendAufbau() throws Exception {
 		LegendWertung.tabellen();
 		for (String t : List.of("legend_spieler", "legend_beobachtung", "legend_tageswert", "legend_stichprobe",
-				"legend_korrektur", "legend_meldung", "trophyhunt_sieger")) {
+				"legend_korrektur", "legend_meldung", "trophyhunt_sieger", "perfectday_sieger")) {
 			DBUtil.executeUpdate("DELETE FROM " + t);
 		}
 		DBUtil.executeUpdate("DELETE FROM players WHERE coc_tag LIKE '#LG%'");
@@ -561,6 +561,53 @@ class LegendTaktTest extends RollenBasis {
 		assertTrue(LegendWertung.gemeldet("perfectday-abschluss", String.valueOf(S2)));
 	}
 
+	private void abschlussSeasonEins(int anna, int bert) {
+		LocalDate d29 = LocalDate.of(2026, 11, 29);
+		verknuepfen("#LGA", "910000000000000601", "Anna");
+		verknuepfen("#LGB", "910000000000000602", "Bert");
+		LegendWertung.buchen("#LGA", "Anna", LegendRegeln.LIGA_1, LegendDatenbankTest.SAISON, Map.of(d29, anna), 8, 0, false);
+		LegendWertung.buchen("#LGB", "Bert", LegendRegeln.LIGA_1, LegendDatenbankTest.SAISON, Map.of(d29, bert), 8, 0, false);
+		beobachtet(S2);
+		DBUtil.executeUpdate("INSERT INTO legend_meldung (art, schluessel, nachrichten) VALUES ('perfectday', '2026-11-29', '1')");
+	}
+
+	@Test
+	void sperreSiegerWirdNurEinmalNachDemPostEingetragen() {
+		abschlussSeasonEins(320, 250);
+		LegendWertung.saisonAbschlussPruefen(t("2026-11-30T05:40:00Z"));
+		assertFalse(pd.texte.isEmpty());
+		assertEquals("#LGA", DBUtil.getValueFromSQL("SELECT player_tag FROM perfectday_sieger WHERE saison = ?",
+				String.class, LegendDatenbankTest.SAISON));
+		assertEquals("910000000000000601", DBUtil.getValueFromSQL("SELECT discord_id FROM perfectday_sieger", String.class));
+		assertEquals(32, DBUtil.getValueFromSQL("SELECT punkte FROM perfectday_sieger", Integer.class));
+		// Zweiter Lauf postet nicht, trägt nichts doppelt ein; ein späterer Versuch überschreibt nichts.
+		int n = pd.texte.size();
+		LegendWertung.saisonAbschlussPruefen(t("2026-11-30T06:00:00Z"));
+		assertEquals(n, pd.texte.size());
+		DBUtil.executeUpdate("INSERT INTO perfectday_sieger (saison, player_tag) VALUES (?, '#X') ON CONFLICT DO NOTHING",
+				LegendDatenbankTest.SAISON);
+		assertEquals(1L, DBUtil.getValueFromSQL("SELECT count(*) FROM perfectday_sieger", Long.class));
+		assertEquals("#LGA", DBUtil.getValueFromSQL("SELECT player_tag FROM perfectday_sieger", String.class));
+	}
+
+	@Test
+	void sperreKeinEintragBeiGleichstandOderWennNichtGepostet() {
+		abschlussSeasonEins(300, 300);
+		LegendWertung.saisonAbschlussPruefen(t("2026-11-30T05:40:00Z"));
+		assertTrue(pd.alles().contains("Gleichstand an der Spitze"), pd.alles());
+		assertEquals(0L, DBUtil.getValueFromSQL("SELECT count(*) FROM perfectday_sieger", Long.class));
+
+		// Post scheitert: nichts eingetragen, Anspruch frei, später nachholbar
+		DBUtil.executeUpdate("DELETE FROM legend_meldung WHERE art = 'perfectday-abschluss'");
+		DBUtil.executeUpdate("UPDATE legend_tageswert SET angriffspokale = 200 WHERE player_tag = '#LGB'");
+		pd.fehlerAb = 0;
+		LegendWertung.saisonAbschlussPruefen(t("2026-11-30T05:41:00Z"));
+		assertEquals(0L, DBUtil.getValueFromSQL("SELECT count(*) FROM perfectday_sieger", Long.class));
+		pd.fehlerAb = -1;
+		LegendWertung.saisonAbschlussPruefen(t("2026-11-30T05:42:00Z"));
+		assertEquals(1L, DBUtil.getValueFromSQL("SELECT count(*) FROM perfectday_sieger", Long.class));
+	}
+
 	@Test
 	void endstandKommtNichtDannPunktestandNachNeunzigMinuten() {
 		LocalDate d27 = LocalDate.of(2026, 12, 27);
@@ -740,6 +787,7 @@ class LegendTaktTest extends RollenBasis {
 			assertFalse(LegendWertung.gemeldet("trophyhunt", "2026-12"));
 			assertNull(DBUtil.getValueFromSQL("SELECT player_tag FROM trophyhunt_sieger WHERE monat = '2026-12'",
 					String.class), "Trockenlauf trägt keinen Sieger ein");
+			assertEquals(0L, DBUtil.getValueFromSQL("SELECT count(*) FROM perfectday_sieger", Long.class));
 		} finally {
 			LegendWertung.TROCKEN = vorher;
 		}
