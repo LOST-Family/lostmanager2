@@ -5,7 +5,7 @@
                 "CasesStrict": [{
                     "name": "Hat 4 oder mehr Bauhütten",
                     "NurClans": ["2LU2V2LPU"],
-                    "Bis": "2027-02-29",
+                    "Bis": "2027-02-28",
                     "IfMoreThan": {
                         "type": "count",
                         "allowed": 3,
