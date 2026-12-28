@@ -135,9 +135,8 @@ class F2PCheckClanRegelTest {
 	}
 
 	@Test
-	void ausgabeNenntRegelClanUndGrund() {
-		assertEquals(List.of("Verstoß gegen Regelgruppe (Bauhütten): Hat 5 oder mehr Bauhütten "
-				+ "(Clan-Regel für #ABC123, gilt bis einschließlich 31.03.2027)"),
+	void ausgabeNenntRegelMitZusatz() {
+		assertEquals(List.of("Verstoß gegen Regelgruppe (Bauhütten): Hat 5 oder mehr Bauhütten; F2P Projekt Zusatz Regel"),
 				F2PCheckAlgorithm.check(regeln("abc123"), huetten(5), CLAN, LETZTER_TAG).getReasons());
 	}
 

@@ -4,7 +4,6 @@ import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -21,7 +20,6 @@ import lostmanager.util.ImageMapCache;
 public class F2PCheckAlgorithm {
 
     private static final ZoneId BERLIN = ZoneId.of("Europe/Berlin");
-    private static final DateTimeFormatter DATUM = DateTimeFormatter.ofPattern("dd.MM.yyyy");
 
     /**
      * Regelgruppen in f2pcheck.json. "ClanConditions" ist genauso aufgebaut wie
@@ -228,7 +226,7 @@ public class F2PCheckAlgorithm {
             if (thenForbidden.isEmpty()) {
                 // If effective empty and IfMoreThan met -> FLAGGED
                 // We need a reason here.
-                String name = regelName(caseObj, umfeld);
+                String name = regelName(caseObj);
                 return new CheckResult(false, name);
             }
 
@@ -236,7 +234,7 @@ public class F2PCheckAlgorithm {
             if (!res.isF2P()) {
                 // Nested check failed -> FLAGGED
                 // Wrap reason?
-                String name = regelName(caseObj, umfeld);
+                String name = regelName(caseObj);
                 return new CheckResult(false, name + " -> " + res.getReason());
             } else {
                 return new CheckResult(true, (List<String>) null); // Nested check passed -> SAFE
@@ -244,7 +242,7 @@ public class F2PCheckAlgorithm {
         }
 
         // No ThenForbidden, so it defaults to True (Flagged).
-        String name = regelName(caseObj, umfeld);
+        String name = regelName(caseObj);
         return new CheckResult(false, name);
     }
 
@@ -295,16 +293,10 @@ public class F2PCheckAlgorithm {
         return t.isEmpty() ? null : "#" + t;
     }
 
-    /** Name der Regel für die Ausgabe; bei Clan-Regeln mit Clan und Ablaufdatum. */
-    private static String regelName(JSONObject caseObj, Umfeld umfeld) {
+    /** Name der Regel für die Ausgabe; Clan-Regeln bekommen den von Keksi gewünschten Zusatz. */
+    private static String regelName(JSONObject caseObj) {
         String name = caseObj.optString("name", "Unbekannte Regel");
-        if (!caseObj.has("NurClans"))
-            return name;
-        // Hier ist giltFuer() schon durch: Clan steht in der Liste, Bis ist lesbar.
-        String bis = caseObj.has("Bis")
-                ? ", gilt bis einschließlich " + LocalDate.parse(caseObj.optString("Bis").trim()).format(DATUM)
-                : "";
-        return name + " (Clan-Regel für " + normalisiereTag(umfeld.clanTag()) + bis + ")";
+        return caseObj.has("NurClans") ? name + "; F2P Projekt Zusatz Regel" : name;
     }
 
     private static boolean checkIfMoreThan(JSONObject ifObj, Map<String, Integer> playerData) {
