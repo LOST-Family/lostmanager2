@@ -47,6 +47,11 @@ class F2PCheckClanRegelTest {
 
 	private static JSONObject regeln(String... clans) {
 		JSONObject r = datei();
+		// Eigene Regel statt der aus der Datei: Clans, Reihenfolge und Daten dort pflegt Keksi laufend.
+		r.put("ClanConditions", new JSONArray("[{'Cases':{'name':'Bauhütten','CasesStrict':[{"
+				+ "'name':'Hat 5 oder mehr Bauhütten','NurClans':[],'Bis':'2027-03-31',"
+				+ "'IfMoreThan':{'type':'count','allowed':4,"
+				+ "'elements':[{'type':'element','name':'Builders Hut','id':'1000015'}]}}]}}]"));
 		huettenCase(r).put("NurClans", new JSONArray(List.of(clans)));
 		return r;
 	}
@@ -149,6 +154,18 @@ class F2PCheckClanRegelTest {
 				assertEquals(erwartet,
 						F2PCheckAlgorithm.check(alt, Map.of("18000209", 2), clan, uhr).getReasons());
 				assertTrue(F2PCheckAlgorithm.check(alt, Map.of("18000209", 1), clan, uhr).isF2P());
+			}
+	}
+
+	/** Die echte Datei: jede Clan-Regel hat eine Clan-Liste und, falls befristet, ein gültiges Datum. */
+	@Test
+	void clanRegelnDerDateiSindLesbar() {
+		for (Object g : datei().getJSONArray("ClanConditions"))
+			for (Object c : ((JSONObject) g).getJSONObject("Cases").getJSONArray("CasesStrict")) {
+				JSONObject regel = (JSONObject) c;
+				assertTrue(regel.get("NurClans") instanceof JSONArray, regel.toString());
+				if (regel.has("Bis"))
+					java.time.LocalDate.parse(regel.getString("Bis"));
 			}
 	}
 
