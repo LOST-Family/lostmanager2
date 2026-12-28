@@ -1338,8 +1338,8 @@ public final class LegendWertung {
 		}
 		LocalDate von = LegendRegeln.legendTag(LegendRegeln.huntStart(monat));
 		LocalDate bis = von.plusDays(6);
-		List<String> texte = LegendTexte.trophyHunt(e.zeilen(), e.sieger(), von, bis, bis.plusDays(7));
-		if (posten("trophyhunt", monat.toString(), HUNT_KANAL, texte) && e.sieger().size() == 1 && !TROCKEN) {
+		List<String> texte = LegendTexte.trophyHunt(e.zeilen(), e.sieger(), von, bis, bis.plusDays(7), ROLLE);
+		if (postenMitRolle("trophyhunt", monat.toString(), HUNT_KANAL, texte, ROLLE) && e.sieger().size() == 1 && !TROCKEN) {
 			int i = e.sieger().get(0);
 			String tag = e.tags().get(i);
 			DBUtil.executeUpdate("INSERT INTO trophyhunt_sieger (monat, player_tag, discord_id, name, pokale) VALUES (?,?,?,?,?) "
@@ -1376,16 +1376,21 @@ public final class LegendWertung {
 
 	/** @return true, wenn (wirklich) gepostet wurde. */
 	static boolean posten(String art, String schluessel, String kanalId, List<String> texte) {
-		return posten(art, schluessel, kanalId, texte, false);
+		return posten(art, schluessel, kanalId, texte, false, "");
 	}
 
 	/** Wie {@link #posten}, aber Nutzer-Pings (nur Nutzer, keine Rollen) erlaubt. */
 	static boolean postenMitPings(String art, String schluessel, String kanalId, List<String> texte) {
-		return posten(art, schluessel, kanalId, texte, true);
+		return posten(art, schluessel, kanalId, texte, true, "");
+	}
+
+	/** Wie {@link #posten}, aber genau diese eine Rolle darf gepingt werden (Wunsch Stefan, 28.12.2026). */
+	static boolean postenMitRolle(String art, String schluessel, String kanalId, List<String> texte, String rolle) {
+		return posten(art, schluessel, kanalId, texte, false, rolle);
 	}
 
 	private static boolean posten(String art, String schluessel, String kanalId, List<String> texte,
-			boolean pings) {
+			boolean pings, String rolle) {
 		if (TROCKEN) {
 			if (trockenGemeldet.add(art + ":" + schluessel)) {
 				System.out.println("[TROCKEN] " + art + " " + schluessel + " -> Kanal " + kanalId + ":\n"
@@ -1405,9 +1410,13 @@ public final class LegendWertung {
 		List<String> ids = new ArrayList<>();
 		for (String text : texte) {
 			try {
-				ids.add(kanal.sendMessage(text).setAllowedMentions(pings
+				var senden = kanal.sendMessage(text).setAllowedMentions(pings
 						? java.util.EnumSet.of(net.dv8tion.jda.api.entities.Message.MentionType.USER)
-						: Collections.emptyList()).complete().getId());
+						: Collections.emptyList());
+				if (!rolle.isEmpty()) {
+					senden = senden.mentionRoles(rolle);
+				}
+				ids.add(senden.complete().getId());
 			} catch (Exception e) {
 				System.err.println("Perfect Day / Trophy Hunt: Post " + art + " " + schluessel + " gescheitert: " + e);
 				break;

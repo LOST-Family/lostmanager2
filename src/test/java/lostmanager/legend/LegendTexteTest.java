@@ -80,9 +80,13 @@ class LegendTexteTest {
 		assertTrue(s.startsWith("# 🏆 LOST Family · Trophy Hunt Legend 2 🏆\n-# Auswertung Woche 16.–22.11.2026\n"
 				+ "### 🥇 Gewinner: **Spieler A** mit 1100 Angriffspokalen\n> 🥈 **Spieler B** – 1040\n"
 				+ "> 🥉 **Spieler C** – 985\n> 4. **Spieler D** – 940\n"
+				+ "## 🎁 Gewinner\n> 🥇 Glückwunsch an **Spieler A**, du hast den **Gold Pass (GP)** gewonnen! 🎉\n"
+				+ "> 🎫 Mach dafür bitte ein Orga-Ticket in <#1125390132007149701> auf.\n"
+				+ "> ⛔ Als Gewinner bist du beim **nächsten** Trophy Hunt für den GP gesperrt und kannst erst beim "
+				+ "**übernächsten** Event wieder gewinnen.\n"
 				+ "-# Es zählen nur Angriffspokale, keine aus Verteidigungen. Einspruchsfrist bis 29.11.2026: "
 				+ "Stimmen eure Werte nicht, schickt uns bis dahin Screenshots von eurer tatsächlichen Off.\n"), s);
-		assertTrue(s.endsWith("━━━━━━━━━━━━━━━━━━━━━━\nGlückwunsch an den Gewinner und danke an alle fürs Mitmachen! 🎉 "
+		assertTrue(s.endsWith("━━━━━━━━━━━━━━━━━━━━━━\nDanke an alle fürs Mitmachen! 🎉 "
 				+ "Wir sehen uns beim nächsten Trophy Hunt wieder. ⚔️"));
 	}
 

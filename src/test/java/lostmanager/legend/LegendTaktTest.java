@@ -52,6 +52,7 @@ class LegendTaktTest extends RollenBasis {
 		final TextChannel kanal = mock(TextChannel.class);
 		final List<String> texte = new CopyOnWriteArrayList<>();
 		final List<Collection<?>> erwaehnungen = new CopyOnWriteArrayList<>();
+		final List<String> rollenPings = new CopyOnWriteArrayList<>();
 		/** Ab dem wievielten Senden (0-basiert) Discord ablehnt; -1 = nie. */
 		volatile int fehlerAb = -1;
 
@@ -64,6 +65,18 @@ class LegendTaktTest extends RollenBasis {
 					erwaehnungen.add(x.getArgument(0));
 					return aktion;
 				}).when(aktion).setAllowedMentions(any());
+				Mockito.doAnswer(x -> {
+					for (Object o : x.getArguments()) {
+						if (o instanceof Object[] mehrere) {
+							for (Object p : mehrere) {
+								rollenPings.add(String.valueOf(p));
+							}
+						} else {
+							rollenPings.add(String.valueOf(o));
+						}
+					}
+					return aktion;
+				}).when(aktion).mentionRoles(any(String[].class));
 				when(aktion.complete()).thenAnswer(x -> {
 					if (fehlerAb >= 0 && texte.size() >= fehlerAb) {
 						throw new RuntimeException("Discord: 503");
@@ -266,7 +279,11 @@ class LegendTaktTest extends RollenBasis {
 		assertTrue(text.contains("Einspruchsfrist bis 03.01.2027"), text);
 		assertEquals("#LGH1", DBUtil.getValueFromSQL("SELECT player_tag FROM trophyhunt_sieger WHERE monat = '2026-12'",
 				String.class));
-		assertEquals(List.of(), hunt.erwaehnungen.get(0), "Hunt-Post pingt niemanden");
+		assertEquals(List.of(), hunt.erwaehnungen.get(0), "allgemein keine Pings, nur die eine Rolle");
+		if (!LegendWertung.ROLLE.isEmpty()) {
+			assertTrue(text.startsWith("<@&" + LegendWertung.ROLLE + ">\n# "), text);
+			assertEquals(List.of(LegendWertung.ROLLE), hunt.rollenPings);
+		}
 		int posts = hunt.texte.size();
 
 		// Weitere Takte und ein „Neustart“ (Merker im Speicher weg): kein zweiter Post.

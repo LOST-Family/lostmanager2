@@ -109,7 +109,16 @@ public final class LegendTexte {
 	 */
 	public static List<String> trophyHunt(List<HuntZeile> zeilen, List<Integer> sieger, LocalDate wocheVon,
 			LocalDate wocheBis, LocalDate einspruchBis) {
+		return trophyHunt(zeilen, sieger, wocheVon, wocheBis, einspruchBis, "");
+	}
+
+	/** Wie oben, mit Ping der Rolle {@code rolle} in einer Zeile ganz oben (leer = ohne). */
+	public static List<String> trophyHunt(List<HuntZeile> zeilen, List<Integer> sieger, LocalDate wocheVon,
+			LocalDate wocheBis, LocalDate einspruchBis, String rolle) {
 		List<String> kopf = new ArrayList<>();
+		if (!rolle.isEmpty()) {
+			kopf.add("<@&" + rolle + ">");
+		}
 		kopf.add("# 🏆 LOST Family · Trophy Hunt Legend 2 🏆");
 		String von = wocheVon.getMonth() == wocheBis.getMonth() ? wocheVon.getDayOfMonth() + "."
 				: wocheVon.format(TAG_MONAT);
@@ -142,14 +151,25 @@ public final class LegendTexte {
 		}
 
 		List<String> fuss = new ArrayList<>();
+		if (sieger.size() == 1) {
+			// Wortlaut wie Stefans November-Ergebnis (24.11.2026)
+			fuss.add("## 🎁 Gewinner");
+			fuss.add("> 🥇 Glückwunsch an **" + name(zeilen.get(sieger.get(0)).name())
+					+ "**, du hast den **Gold Pass (GP)** gewonnen! 🎉");
+			fuss.add("> 🎫 Mach dafür bitte ein Orga-Ticket in " + ORGA_TICKET + " auf.");
+			fuss.add("> ⛔ Als Gewinner bist du beim **nächsten** Trophy Hunt für den GP gesperrt und kannst erst beim "
+					+ "**übernächsten** Event wieder gewinnen.");
+		} else if (sieger.size() > 1) {
+			fuss.add("## 🎁 Gewinn");
+			fuss.add("> 🥇 Wer das 1vs1 gewinnt, bekommt den **Gold Pass (GP)**. Macht dafür bitte ein Orga-Ticket in "
+					+ ORGA_TICKET + " auf.");
+		}
 		fuss.add("-# Es zählen nur Angriffspokale, keine aus Verteidigungen. Einspruchsfrist bis "
 				+ einspruchBis.format(DATUM)
 				+ ": Stimmen eure Werte nicht, schickt uns bis dahin Screenshots von eurer tatsächlichen Off.");
 		fuss.add("-# Automatisch aus dem Pokalverlauf ermittelt (Näherung)." + (stern ? " * nicht vollständig erfasst." : ""));
 		fuss.add(TRENNER);
-		fuss.add(sieger.size() == 1
-				? "Glückwunsch an den Gewinner und danke an alle fürs Mitmachen! 🎉 Wir sehen uns beim nächsten Trophy Hunt wieder. ⚔️"
-				: "Danke an alle fürs Mitmachen! 🎉 Wir sehen uns beim nächsten Trophy Hunt wieder. ⚔️");
+		fuss.add("Danke an alle fürs Mitmachen! 🎉 Wir sehen uns beim nächsten Trophy Hunt wieder. ⚔️");
 		return zerlegen(kopf, liste, fuss);
 	}
 
