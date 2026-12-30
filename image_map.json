@@ -12382,7 +12382,7 @@
     "index": 38
   },
   "18000090": {
-    "name": "Goblin Dragon Statue (Jul. 2023) (GP)",
+    "name": "Goblin Dragon Statue (Jul. 2023)",
     "icon": "/home-base/decorations/90.png",
     "index": 39
   },
@@ -15290,29 +15290,29 @@
     "icon": "/home-base/skins/338.png",
     "index": 290
   },
-  "52000329": {
-    "name": "Manga Warden (Jan. 2027)",
-    "icon": "/home-base/skins/329.png",
-    "index": 291
-  },
   "52000290": {
-    "name": "Manga King (Jan. 2027)",
+    "name": "Manga King (Jan. 2027 GP)",
     "icon": "/home-base/skins/290.png",
-    "index": 292
+    "index": 291
   },
   "52000229": {
     "name": "Manga Queen (Jan. 2027)",
     "icon": "/home-base/skins/229.png",
-    "index": 293
+    "index": 292
   },
   "52000347": {
     "name": "Manga Duke (Jan. 2027)",
     "icon": "/home-base/skins/347.png",
-    "index": 294
+    "index": 293
   },
   "52000302": {
     "name": "Manga Champion (Jan. 2027)",
     "icon": "/home-base/skins/302.png",
+    "index": 294
+  },  
+  "52000329": {
+    "name": "Manga Warden (Jan. 2027)",
+    "icon": "/home-base/skins/329.png",
     "index": 295
   },
   "82000000": {
