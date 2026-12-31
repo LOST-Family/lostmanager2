@@ -408,6 +408,12 @@ public class F2PCwlCommand extends ListenerAdapter {
 			return;
 		}
 
+		// Teams ohne eingeteilte Mitglieder bekommen keine Ankündigung (F2P-Vize 30.12.2026:
+		// ein leeres T5 bekam sonst „Das Team sieht so aus“ ohne Namen). Ist der Kader nicht
+		// lesbar, wird wie bisher angekündigt - lieber eine Ankündigung zu viel als still keine.
+		java.util.Set<Integer> leer = leereTeams(teams,
+				lostmanager.datawrapper.F2PCwlRoster.getOderNull(season));
+
 		StringBuilder bericht = new StringBuilder();
 		int gepostet = 0;
 		for (F2PCwlTeam team : teams) {
@@ -417,6 +423,10 @@ public class F2PCwlCommand extends ListenerAdapter {
 			if (team.getRoleId() == null || team.getPlanChannelId() == null) {
 				bericht.append("Team ").append(team.getTeamNo())
 						.append(": Rolle oder Plan-Kanal fehlt, übersprungen\n");
+				continue;
+			}
+			if (leer.contains(team.getTeamNo())) {
+				bericht.append("Team ").append(team.getTeamNo()).append(": leer, übersprungen\n");
 				continue;
 			}
 			String text = F2PCwlAnnounce.text(season, team, datum);
@@ -448,6 +458,28 @@ public class F2PCwlCommand extends ListenerAdapter {
 			desc = desc.substring(0, 4000) + "\n…";
 		}
 		reply(event, desc, trocken ? MessageUtil.EmbedType.INFO : MessageUtil.EmbedType.SUCCESS);
+	}
+
+	/**
+	 * Teams, in die laut Kader niemand eingeteilt ist. Ist der Kader nicht lesbar
+	 * ({@code null}), gilt kein Team als leer - dann wird wie bisher angekündigt.
+	 */
+	static java.util.Set<Integer> leereTeams(List<F2PCwlTeam> teams,
+			List<lostmanager.datawrapper.F2PCwlRoster> kader) {
+		java.util.Set<Integer> leer = new java.util.TreeSet<>();
+		if (kader == null) {
+			return leer;
+		}
+		java.util.Set<Integer> besetzt = new java.util.HashSet<>();
+		for (lostmanager.datawrapper.F2PCwlRoster r : kader) {
+			besetzt.add(r.getTeamNo());
+		}
+		for (F2PCwlTeam t : teams) {
+			if (!besetzt.contains(t.getTeamNo())) {
+				leer.add(t.getTeamNo());
+			}
+		}
+		return leer;
 	}
 
 	// ------------------------------------------------------------------
@@ -681,6 +713,37 @@ public class F2PCwlCommand extends ListenerAdapter {
 			}
 		}
 
+		// Aufräumen (30.12.2026, F2P-Vize: acht Leute hatten die Teamrolle noch, ohne angemeldet
+		// zu sein). Die Schleife oben sieht nur, wer in der Aufstellung steht; wer gar nicht mehr
+		// drinsteht, behielt seine Rolle aus der Vorsaison. Entfernt werden nur die Teamrollen aus
+		// f2pcwl_teams, und nur bei Nutzern, die mit keinem Account angemeldet und auch nicht in
+		// der Aufstellung sind (Gäste über aendere.py stehen dort).
+		java.util.Map<String, java.util.Set<Integer>> rollenInhaber = new java.util.LinkedHashMap<>();
+		java.util.Map<String, net.dv8tion.jda.api.entities.Member> inhaber = new java.util.HashMap<>();
+		for (java.util.Map.Entry<Integer, net.dv8tion.jda.api.entities.Role> e : rollen.entrySet()) {
+			for (net.dv8tion.jda.api.entities.Member m : guild.getMembersWithRoles(e.getValue())) {
+				if (teamsJeNutzer.containsKey(m.getId())) {
+					continue; // oben schon abgeglichen
+				}
+				rollenInhaber.computeIfAbsent(m.getId(), _ -> new java.util.TreeSet<>()).add(e.getKey());
+				inhaber.put(m.getId(), m);
+			}
+		}
+		Behalten behalten = behalten(season);
+		Aufraeumplan plan = planeAufraeumen(rollenInhaber, behalten, trocken);
+		if (plan.entfernen()) {
+			for (java.util.Map.Entry<String, java.util.Set<Integer>> e : plan.betroffen().entrySet()) {
+				net.dv8tion.jda.api.entities.Member m = inhaber.get(e.getKey());
+				for (Integer teamNo : e.getValue()) {
+					net.dv8tion.jda.api.entities.Role r = rollen.get(teamNo);
+					String was = "aufräumen " + r.getName() + " bei " + e.getKey();
+					guild.removeRoleFromMember(m, r).queue(_ -> {
+					}, fehler -> System.err.println("f2pcwl uebernehmen: " + was + " fehlgeschlagen: "
+							+ fehler.getMessage()));
+				}
+			}
+		}
+
 		StringBuilder sb = new StringBuilder();
 		sb.append(trocken ? "**Trockenlauf** — es wurde nichts geändert.\n\n" : "**Rollen vergeben.**\n\n");
 		sb.append(aufstellung.size()).append(" Spieler in der Aufstellung `").append(season).append("`\n");
@@ -692,10 +755,146 @@ public class F2PCwlCommand extends ListenerAdapter {
 			sb.append(String.join(", ", unbekannt)).append("\n");
 			sb.append("-# Für diese kann keine Rolle gesetzt werden.\n");
 		}
+		sb.append(aufraeumBericht(plan, inhaber, rollen));
 		if (trocken) {
 			sb.append("\n-# Mit `/f2pcwl trockenlauf an:false` scharf schalten.");
 		}
-		reply(event, sb.toString(), trocken ? MessageUtil.EmbedType.INFO : MessageUtil.EmbedType.SUCCESS);
+		String desc = sb.toString();
+		if (desc.length() > 4000) {
+			desc = desc.substring(0, 4000) + "\n…";
+		}
+		reply(event, desc, trocken ? MessageUtil.EmbedType.INFO : MessageUtil.EmbedType.SUCCESS);
+	}
+
+	/** Ab so vielen Betroffenen wird nur aufgelistet - dann stimmt eher etwas mit dem Roster nicht. */
+	static final int AUFRAEUMEN_HOECHSTENS = 15;
+
+	/**
+	 * Wer seine Teamrolle behalten darf: die Discord-Nutzer hinter allen
+	 * angemeldeten Accounts (auch Zweitaccounts über players.discord_id) und
+	 * hinter allen Einträgen der Aufstellung. {@code nutzer == null} heißt: nicht
+	 * lesbar. {@code anmeldungen} zählt die Anmeldungen im Roster selbst.
+	 */
+	record Behalten(java.util.Set<String> nutzer, int anmeldungen) {
+	}
+
+	private static Behalten behalten(String season) {
+		String sqlRoster = "SELECT signup_roster FROM f2pcwl_seasons WHERE season = ?";
+		String sqlAnzahl = "SELECT count(*) FROM roster_participants WHERE roster_name = ? AND status = 'signup'";
+		String sqlNutzer = "SELECT rp.discord_id FROM roster_participants rp "
+				+ "WHERE rp.roster_name = ? AND rp.status = 'signup' AND rp.discord_id IS NOT NULL "
+				+ "UNION SELECT p.discord_id FROM roster_participants rp JOIN players p ON p.coc_tag = rp.account_tag "
+				+ "WHERE rp.roster_name = ? AND rp.status = 'signup' AND p.discord_id IS NOT NULL "
+				+ "UNION SELECT p.discord_id FROM f2pcwl_roster r JOIN players p ON p.coc_tag = r.player_tag "
+				+ "WHERE r.season = ? AND p.discord_id IS NOT NULL";
+		try {
+			java.sql.Connection c = Connection.getConnection();
+			String roster;
+			try (PreparedStatement ps = c.prepareStatement(sqlRoster)) {
+				ps.setString(1, season);
+				try (ResultSet rs = ps.executeQuery()) {
+					roster = rs.next() ? rs.getString(1) : null;
+				}
+			}
+			if (roster == null || roster.isBlank()) {
+				return new Behalten(null, 0);
+			}
+			int anzahl;
+			try (PreparedStatement ps = c.prepareStatement(sqlAnzahl)) {
+				ps.setString(1, roster);
+				try (ResultSet rs = ps.executeQuery()) {
+					anzahl = rs.next() ? rs.getInt(1) : 0;
+				}
+			}
+			java.util.Set<String> nutzer = new java.util.HashSet<>();
+			try (PreparedStatement ps = c.prepareStatement(sqlNutzer)) {
+				ps.setString(1, roster);
+				ps.setString(2, roster);
+				ps.setString(3, season);
+				try (ResultSet rs = ps.executeQuery()) {
+					while (rs.next()) {
+						nutzer.add(rs.getString(1));
+					}
+				}
+			}
+			return new Behalten(nutzer, anzahl);
+		} catch (SQLException | RuntimeException e) {
+			System.err.println("f2pcwl uebernehmen: Anmelde-Roster nicht lesbar: " + e.getMessage());
+			return new Behalten(null, 0);
+		}
+	}
+
+	/**
+	 * Ergebnis der Aufräum-Prüfung. {@code betroffen}: Nutzer → Teams, deren Rolle
+	 * weg soll. {@code entfernen}: ob wirklich entfernt wird (sonst nur auflisten).
+	 * {@code grund}: warum nichts oder nur aufgelistet wird, sonst {@code null}.
+	 */
+	record Aufraeumplan(java.util.Map<String, java.util.Set<Integer>> betroffen, boolean entfernen, String grund) {
+	}
+
+	/**
+	 * Entscheidet, wessen Teamrolle weg soll. Bewusst vorsichtig: ist der Roster
+	 * leer oder nicht lesbar, sieht jeder wie „nicht angemeldet“ aus - dann wird
+	 * gar nichts angefasst. Im Trockenlauf und ab {@link #AUFRAEUMEN_HOECHSTENS}
+	 * Betroffenen nur auflisten.
+	 */
+	static Aufraeumplan planeAufraeumen(java.util.Map<String, java.util.Set<Integer>> rollenInhaber,
+			Behalten behalten, boolean trocken) {
+		java.util.Map<String, java.util.Set<Integer>> leer = java.util.Map.of();
+		if (behalten == null || behalten.nutzer() == null) {
+			return new Aufraeumplan(leer, false, "Anmelde-Roster nicht lesbar");
+		}
+		if (behalten.anmeldungen() <= 0) {
+			return new Aufraeumplan(leer, false, "Anmelde-Roster ist leer");
+		}
+		java.util.Map<String, java.util.Set<Integer>> betroffen = new java.util.LinkedHashMap<>();
+		for (java.util.Map.Entry<String, java.util.Set<Integer>> e : rollenInhaber.entrySet()) {
+			if (!e.getValue().isEmpty() && !behalten.nutzer().contains(e.getKey())) {
+				betroffen.put(e.getKey(), e.getValue());
+			}
+		}
+		if (betroffen.isEmpty()) {
+			return new Aufraeumplan(betroffen, false, null);
+		}
+		if (trocken) {
+			return new Aufraeumplan(betroffen, false, "Trockenlauf");
+		}
+		if (betroffen.size() > AUFRAEUMEN_HOECHSTENS) {
+			return new Aufraeumplan(betroffen, false,
+					"mehr als " + AUFRAEUMEN_HOECHSTENS + " Betroffene - bitte erst prüfen");
+		}
+		return new Aufraeumplan(betroffen, true, null);
+	}
+
+	private static String aufraeumBericht(Aufraeumplan plan,
+			java.util.Map<String, net.dv8tion.jda.api.entities.Member> inhaber,
+			java.util.Map<Integer, net.dv8tion.jda.api.entities.Role> rollen) {
+		StringBuilder sb = new StringBuilder();
+		if (plan.betroffen().isEmpty()) {
+			if (plan.grund() != null) {
+				sb.append("\n-# Aufräumen übersprungen: ").append(plan.grund()).append(".\n");
+			}
+			return sb.toString();
+		}
+		sb.append("\n**Teamrolle ohne Anmeldung (").append(plan.betroffen().size()).append("):** ");
+		sb.append(plan.entfernen() ? "entfernt" : "nur aufgelistet, nichts entfernt (" + plan.grund() + ")");
+		sb.append("\n");
+		for (java.util.Map.Entry<String, java.util.Set<Integer>> e : plan.betroffen().entrySet()) {
+			net.dv8tion.jda.api.entities.Member m = inhaber.get(e.getKey());
+			sb.append("- ").append(m != null ? m.getEffectiveName() : e.getKey())
+					.append(" (<@").append(e.getKey()).append(">): ");
+			List<String> namen = new ArrayList<>();
+			for (Integer t : e.getValue()) {
+				net.dv8tion.jda.api.entities.Role r = rollen.get(t);
+				namen.add(r != null ? r.getName() : "Team " + t);
+			}
+			sb.append(String.join(", ", namen)).append("\n");
+		}
+		if (plan.entfernen()) {
+			sb.append("-# Zurückholen: anmelden bzw. in die Aufstellung eintragen und erneut "
+					+ "`/f2pcwl uebernehmen` - oder die Rolle von Hand vergeben.\n");
+		}
+		return sb.toString();
 	}
 
 	/** Die angegebene Saison, sonst die neueste. Meldet selbst, wenn es keine gibt. */

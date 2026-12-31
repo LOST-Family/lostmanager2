@@ -108,6 +108,17 @@ public class F2PCwlRoster {
 	}
 
 	public static List<F2PCwlRoster> get(String season) {
+		List<F2PCwlRoster> out = getOderNull(season);
+		return out == null ? new ArrayList<>() : out;
+	}
+
+	/**
+	 * Wie {@link #get}, aber {@code null}, wenn die Datenbank nicht antwortet.
+	 * Für Stellen, die „leer“ und „nicht lesbar“ unterscheiden müssen – etwa
+	 * /f2pcwl ankuendigen, das leere Teams überspringt, bei einem Lesefehler aber
+	 * nicht still alles auslassen darf.
+	 */
+	public static List<F2PCwlRoster> getOderNull(String season) {
 		List<F2PCwlRoster> out = new ArrayList<>();
 		String sql = "SELECT r.*, COALESCE(NULLIF(p.name, ''), r.player_tag) AS name "
 				+ "FROM f2pcwl_roster r LEFT JOIN players p ON p.coc_tag = r.player_tag "
@@ -124,6 +135,7 @@ public class F2PCwlRoster {
 			}
 		} catch (SQLException e) {
 			System.err.println("Database error: " + e.getMessage());
+			return null;
 		}
 		return out;
 	}
