@@ -173,4 +173,22 @@ class F2PCheckClanRegelTest {
 	void clanRegelnStehenNichtInConditions() {
 		assertFalse(datei().get("Conditions").toString().contains("NurClans"));
 	}
+
+	/** Gruppenfeld "Ergebnis" ersetzt „NICHT F2P“ – aber nur, wenn sonst nichts anschlägt. */
+	@Test
+	void eigenesErgebnisNurWennAlleVerstoesseEsTragen() {
+		String text = "nutzt einen zu alten Account für diesen Clan";
+		String gruppe = "{%s'Cases':{'name':'G%s','CasesStrict':[{'name':'F%s','IfMoreThan':{'type':'count',"
+				+ "'allowed':0,'elements':[{'type':'element','name':'E','id':'%s'}]}}]}}";
+		String mit = "'Ergebnis':'" + text + "',";
+		JSONObject r = new JSONObject("{'Conditions':[" + String.format(gruppe, mit, 1, 1, "91")
+				+ "," + String.format(gruppe, mit, 2, 2, "92") + "," + String.format(gruppe, "", 3, 3, "93") + "]}");
+		assertEquals(text, F2PCheckAlgorithm.check(r, Map.of("91", 1), null, LETZTER_TAG).getErgebnis());
+		assertEquals(text, F2PCheckAlgorithm.check(r, Map.of("91", 1, "92", 1), null, LETZTER_TAG).getErgebnis());
+		var beides = F2PCheckAlgorithm.check(r, Map.of("91", 1, "93", 1), null, LETZTER_TAG);
+		assertFalse(beides.isF2P());
+		assertEquals(null, beides.getErgebnis());
+		assertEquals(null, F2PCheckAlgorithm.check(r, Map.of("93", 1), null, LETZTER_TAG).getErgebnis());
+		assertEquals(null, F2PCheckAlgorithm.check(r, Map.of(), null, LETZTER_TAG).getErgebnis());
+	}
 }
