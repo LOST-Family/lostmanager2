@@ -202,4 +202,18 @@ class F2PCheckClanRegelTest {
 		for (String grund : r.getReasons())
 			assertTrue(grund.length() < 3700, grund.length() + " Zeichen");
 	}
+
+	/** Nur alte Dekos: „zu alter Account“; kommt ein normaler Verstoß dazu, bleibt es bei „NICHT F2P“. */
+	@Test
+	void zuAlterAccountHatEigeneUeberschrift() {
+		Clock uhr = uhr(Instant.parse("2027-01-05T12:00:00Z"));
+		var alt = F2PCheckAlgorithm.check(datei(), Map.of("18000000", 1, "8000140", 1), "#2G2LV0UVG", uhr);
+		assertFalse(alt.isF2P());
+		assertEquals("nutzt einen zu alten Account für diesen Clan", alt.getErgebnis());
+		var beides = F2PCheckAlgorithm.check(datei(), Map.of("18000000", 1, "52000016", 1), "#2G2LV0UVG", uhr);
+		assertFalse(beides.isF2P());
+		assertEquals(null, beides.getErgebnis());
+		assertTrue(beides.getReason().contains("Mighty Statue"));
+		assertEquals(null, F2PCheckAlgorithm.check(datei(), Map.of(), "#2G2LV0UVG", uhr).getErgebnis());
+	}
 }

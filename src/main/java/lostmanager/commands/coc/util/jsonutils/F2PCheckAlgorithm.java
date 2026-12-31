@@ -38,6 +38,8 @@ public class F2PCheckAlgorithm {
     public static class CheckResult {
         private final boolean isF2P;
         private final List<String> reasons;
+        /** Eigene Überschrift statt „ist NICHT F2P“; null = normale Überschrift. */
+        private String ergebnis;
 
         public CheckResult(boolean isF2P, List<String> reasons) {
             this.isF2P = isF2P;
@@ -62,6 +64,14 @@ public class F2PCheckAlgorithm {
 
         public List<String> getReasons() {
             return reasons;
+        }
+
+        /**
+         * Text aus dem Gruppenfeld "Ergebnis", wenn ausschließlich Gruppen mit
+         * demselben Ergebnis anschlagen; sonst null (dann gilt „NICHT F2P“).
+         */
+        public String getErgebnis() {
+            return ergebnis;
         }
     }
 
@@ -95,6 +105,8 @@ public class F2PCheckAlgorithm {
         Umfeld umfeld = new Umfeld(clanTag, LocalDate.now(uhr.withZone(BERLIN)));
         List<String> allReasons = new ArrayList<>();
         boolean isF2P = true;
+        // Ergebnis je Verstoß, "" = keins angegeben
+        Set<String> ergebnisse = new HashSet<>();
 
         // 1. Check StrictForbidden
         if (rules.has("StrictForbidden")) {
@@ -104,6 +116,7 @@ public class F2PCheckAlgorithm {
                 if (playerData.containsKey(forbiddenId) && playerData.get(forbiddenId) > 0) {
                     String itemName = getItemName(forbiddenId);
                     allReasons.add("Besitzt streng verbotenes Item: " + itemName);
+                    ergebnisse.add("");
                     isF2P = false;
                 }
             }
@@ -119,12 +132,17 @@ public class F2PCheckAlgorithm {
                 CheckResult result = evaluateGroup(condition, playerData, umfeld);
                 if (!result.isF2P()) {
                     allReasons.addAll(result.getReasons());
+                    ergebnisse.add(condition.optString("Ergebnis", "").trim());
                     isF2P = false;
                 }
             }
         }
 
-        return new CheckResult(isF2P, allReasons);
+        CheckResult gesamt = new CheckResult(isF2P, allReasons);
+        if (ergebnisse.size() == 1 && !ergebnisse.contains("")) {
+            gesamt.ergebnis = ergebnisse.iterator().next();
+        }
+        return gesamt;
     }
 
     private static CheckResult evaluateGroup(JSONObject group, Map<String, Integer> playerData, Umfeld umfeld) {

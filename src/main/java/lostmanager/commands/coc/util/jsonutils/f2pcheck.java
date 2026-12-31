@@ -101,7 +101,7 @@ public class f2pcheck extends ListenerAdapter {
                                 .queue();
                     } else {
                         List<String> reasons = result.getReasons();
-                        sendFailureMessages(event, title, player, reasons, uploadFormatiert);
+                        sendFailureMessages(event, title, player, reasons, result.getErgebnis(), uploadFormatiert);
                     }
                 }
             } catch (Exception e) {
@@ -286,8 +286,9 @@ public class f2pcheck extends ListenerAdapter {
 
     @SuppressWarnings("null")
     private void sendFailureMessages(SlashCommandInteractionEvent event, String title, Player player,
-            List<String> reasons, String uploadTimestamp) {
-        String baseMessage = "Dieser Spieler " + player.getInfoStringAPI() + " ist **NICHT F2P**.\n"
+            List<String> reasons, String ergebnis, String uploadTimestamp) {
+        String baseMessage = "Dieser Spieler " + player.getInfoStringAPI() + " "
+                + (ergebnis == null ? "ist **NICHT F2P**" : "**" + ergebnis + "**") + ".\n"
                 + "**Hochgeladen:** " + uploadTimestamp + "\n\n";
 
         List<String> chunks = new ArrayList<>();
