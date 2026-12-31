@@ -37,6 +37,7 @@ import lostmanager.dbutil.DBUtil;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Member;
+import net.dv8tion.jda.api.entities.Mentions;
 import net.dv8tion.jda.api.entities.Message.MentionType;
 import net.dv8tion.jda.api.entities.Role;
 import net.dv8tion.jda.api.entities.User;
@@ -45,11 +46,15 @@ import net.dv8tion.jda.api.entities.channel.middleman.MessageChannel;
 import net.dv8tion.jda.api.events.interaction.command.CommandAutoCompleteInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
+import net.dv8tion.jda.api.events.interaction.component.EntitySelectInteractionEvent;
 import net.dv8tion.jda.api.exceptions.ErrorResponseException;
 import net.dv8tion.jda.api.interactions.AutoCompleteQuery;
 import net.dv8tion.jda.api.interactions.InteractionHook;
 import net.dv8tion.jda.api.interactions.commands.Command;
 import net.dv8tion.jda.api.interactions.commands.OptionMapping;
+import net.dv8tion.jda.api.interactions.components.ActionRow;
+import net.dv8tion.jda.api.interactions.components.buttons.Button;
+import net.dv8tion.jda.api.interactions.components.selections.EntitySelectMenu;
 import net.dv8tion.jda.api.requests.ErrorResponse;
 import net.dv8tion.jda.api.requests.RestAction;
 import net.dv8tion.jda.api.requests.restaction.CacheRestAction;
@@ -224,6 +229,101 @@ class GiveawayRegelnTest {
 		volatile Boolean aufgeschobenEphemeral;
 		volatile Collection<?> pings;
 		final List<String> alle = new CopyOnWriteArrayList<>();
+		/** Menü/Knöpfe der letzten Antwort (leer = entfernt). */
+		volatile List<ActionRow> zeilen = List.of();
+
+		Button knopf(String vorsatz) {
+			return zeilen.stream().flatMap(z -> z.getButtons().stream()).filter(b -> b.getId().startsWith(vorsatz))
+					.findFirst().orElseThrow(() -> new AssertionError("kein Knopf " + vorsatz + ": " + text));
+		}
+
+		String menueId() {
+			return ((EntitySelectMenu) zeilen.get(0).getComponents().get(0)).getId();
+		}
+	}
+
+	/** Hook, dessen editOriginal in {@code a} landet. */
+	InteractionHook hook(Antwort a) {
+		InteractionHook hook = mock(InteractionHook.class);
+		when(hook.editOriginal(anyString())).thenAnswer(i -> {
+			String text = i.getArgument(0);
+			assertTrue(text.length() <= 2000, "Discord: höchstens 2000 Zeichen, sind " + text.length());
+			List<ActionRow> zeilen = new ArrayList<>();
+			@SuppressWarnings("unchecked")
+			WebhookMessageEditAction<net.dv8tion.jda.api.entities.Message> edit = mock(WebhookMessageEditAction.class,
+					inv -> {
+						String n = inv.getMethod().getName();
+						if (n.equals("setAllowedMentions")) a.pings = inv.getArgument(0);
+						if (n.equals("setComponents")) {
+							for (Object o : inv.getArguments()) {
+								if (o instanceof ActionRow z) zeilen.add(z);
+							}
+						}
+						if (n.equals("queue")) {
+							a.zeilen = zeilen;
+							a.text = text;
+							a.alle.add(text);
+							return null;
+						}
+						return Answers.RETURNS_SELF.answer(inv);
+					});
+			return edit;
+		});
+		return hook;
+	}
+
+	/** Klick auf einen Knopf der Vorschau (oder eine beliebige customId). */
+	Antwort klick(String customId, String userId) {
+		Antwort a = new Antwort();
+		ButtonInteractionEvent ev = mock(ButtonInteractionEvent.class);
+		when(ev.getComponentId()).thenReturn(customId);
+		User u = mock(User.class);
+		when(u.getId()).thenReturn(userId);
+		when(ev.getUser()).thenReturn(u);
+		when(ev.getMember()).thenReturn(mitglieder.get(userId));
+		when(ev.getJDA()).thenReturn(jda);
+		when(ev.reply(anyString())).thenAnswer(i -> antwortAktion(a, i.getArgument(0)));
+		when(ev.deferEdit()).thenAnswer(i -> {
+			a.aufgeschoben = true;
+			return mock(net.dv8tion.jda.api.requests.restaction.interactions.MessageEditCallbackAction.class);
+		});
+		InteractionHook hook = hook(a);
+		when(ev.getHook()).thenReturn(hook);
+		new giveaway().onButtonInteraction(ev);
+		return a;
+	}
+
+	Antwort ja(Antwort vorschau, String userId) {
+		return klick(vorschau.knopf(GiveawayAuswahl.JA).getId(), userId);
+	}
+
+	/** Auswahl im Menü abschicken. */
+	Antwort waehle(String customId, String userId, List<String> rollenIds, List<String> nutzerIds) {
+		Antwort a = new Antwort();
+		EntitySelectInteractionEvent ev = mock(EntitySelectInteractionEvent.class);
+		when(ev.getComponentId()).thenReturn(customId);
+		User u = mock(User.class);
+		when(u.getId()).thenReturn(userId);
+		when(ev.getUser()).thenReturn(u);
+		when(ev.getMember()).thenReturn(mitglieder.get(userId));
+		when(ev.getJDA()).thenReturn(jda);
+		when(ev.reply(anyString())).thenAnswer(i -> antwortAktion(a, i.getArgument(0)));
+		when(ev.deferEdit()).thenReturn(mock(net.dv8tion.jda.api.requests.restaction.interactions.MessageEditCallbackAction.class));
+		List<User> nutzer = new ArrayList<>();
+		for (String id : nutzerIds) {
+			User n = mock(User.class);
+			when(n.getId()).thenReturn(id);
+			nutzer.add(n);
+		}
+		List<Role> gewaehlt = rollenIds.stream().map(rollen::get).toList();
+		Mentions m = mock(Mentions.class);
+		when(m.getRoles()).thenReturn(gewaehlt);
+		when(m.getUsers()).thenReturn(nutzer);
+		when(ev.getMentions()).thenReturn(m);
+		InteractionHook hook = hook(a);
+		when(ev.getHook()).thenReturn(hook);
+		new giveaway().onEntitySelectInteraction(ev);
+		return a;
 	}
 
 	ReplyCallbackAction antwortAktion(Antwort a, String text) {
@@ -300,23 +400,7 @@ class GiveawayRegelnTest {
 			return mock(ReplyCallbackAction.class, Answers.RETURNS_SELF);
 		});
 		when(ev.reply(anyString())).thenAnswer(i -> antwortAktion(a, i.getArgument(0)));
-		InteractionHook hook = mock(InteractionHook.class);
-		when(hook.editOriginal(anyString())).thenAnswer(i -> {
-			String text = i.getArgument(0);
-			@SuppressWarnings("unchecked")
-			WebhookMessageEditAction<net.dv8tion.jda.api.entities.Message> edit = mock(WebhookMessageEditAction.class,
-					inv -> {
-						String n = inv.getMethod().getName();
-						if (n.equals("setAllowedMentions")) a.pings = inv.getArgument(0);
-						if (n.equals("queue")) {
-							a.text = text;
-							a.alle.add(text);
-							return null;
-						}
-						return Answers.RETURNS_SELF.answer(inv);
-					});
-			return edit;
-		});
+		InteractionHook hook = hook(a);
 		when(ev.getHook()).thenReturn(hook);
 		new giveaway().onSlashCommandInteraction(ev);
 		return a;
@@ -385,7 +469,7 @@ class GiveawayRegelnTest {
 		assertEquals(Set.of(R_VIP, R_BANN), r.erlaubteRollen());
 		assertEquals(1, GiveawayRegel.entfernen(g.getId(), Art.SPERRE_NUTZER, A));
 		assertEquals(0, GiveawayRegel.entfernen(g.getId(), Art.SPERRE_NUTZER, A));
-		assertEquals(2, GiveawayRegel.alleEntfernen(g.getId(), Art.ERLAUBT_ROLLE));
+		assertEquals(2, GiveawayRegel.erlaubtListeEntfernen(g.getId()));
 		assertEquals(Set.of(R_BANN), GiveawayRegel.laden(g.getId()).gesperrteRollen(), "andere Art bleibt");
 		// Löschen des Giveaways nimmt die Regeln mit (ON DELETE CASCADE)
 		DBUtil.executeUpdate("DELETE FROM giveaways WHERE id = ?", g.getId());
@@ -659,6 +743,11 @@ class GiveawayRegelnTest {
 		eintragen(g, A, B, C);
 		Antwort a = befehl("block", HOST, "giveaway_id", g.getId(), "nutzer", nutzerOption(B), "rolle", rollen.get(R_BANN));
 		assertTrue(a.aufgeschoben && a.aufgeschobenEphemeral, "erst deferReply(true)");
+		assertTrue(a.text.contains("Das entfernt 2 von 3 Teilnehmern") && a.text.contains("Name12") && a.text.contains("Name13"), a.text);
+		assertTrue(a.pings.isEmpty());
+		assertEquals(3, teilnehmer(g).size(), "vor der Bestätigung passiert nichts");
+		assertEquals(Regeln.KEINE, GiveawayRegel.laden(g.getId()));
+		a = ja(a, HOST);
 		assertTrue(a.pings.isEmpty());
 		assertTrue(a.text.contains("Aus der Teilnahme entfernt (2)"), a.text);
 		assertTrue(a.text.contains("Name12") && a.text.contains("Name13"), a.text);
@@ -666,13 +755,12 @@ class GiveawayRegelnTest {
 		assertEquals(List.of(A), teilnehmer(g));
 		assertTrue(kanal.isEmpty(), "Sperren nie öffentlich");
 		Antwort nochmal = befehl("block", HOST, "giveaway_id", g.getId(), "nutzer", nutzerOption(B));
-		assertTrue(nochmal.text.contains("war schon gesperrt") && nochmal.text.contains("Kein bisheriger Teilnehmer"), nochmal.text);
+		assertTrue(nochmal.text.contains("Schon gesperrt: Name12") && nochmal.text.contains("Kein bisheriger Teilnehmer"), nochmal.text);
 	}
 
 	@Test
 	void blockOhneZielEveryoneUndRechte() {
 		Giveaway g = neu(1);
-		assertTrue(befehl("block", HOST, "giveaway_id", g.getId()).text.contains("Gib einen `nutzer` oder eine `rolle`"));
 		assertTrue(befehl("block", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(GUILD_ID)).text.contains("@everyone"));
 		Antwort fremd = befehl("block", FREMD, "giveaway_id", g.getId(), "nutzer", nutzerOption(B));
 		assertTrue(fremd.text.contains("Keine Berechtigung"), fremd.text);
@@ -706,22 +794,26 @@ class GiveawayRegelnTest {
 	void restrictEntferntUnpassendeUndUnrestrictHebtAuf() {
 		Giveaway g = neu(1);
 		eintragen(g, A, B, WEG, KAPUTT);
-		Antwort a = befehl("restrict", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(R_VIP));
-		assertTrue(a.text.startsWith("✅ Teilnahme ab jetzt nur für <@&" + R_VIP + ">"), a.text);
-		assertTrue(a.text.contains("entfernt (2)"), "B ohne Rolle, WEG nicht mehr da: " + a.text);
-		assertTrue(a.text.contains("1 Teilnehmer ließ sich gerade nicht prüfen"), a.text);
+		Antwort v = befehl("restrict", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(R_VIP));
+		assertTrue(v.text.contains("Das entfernt 2 von 4 Teilnehmern"), "B ohne Rolle, WEG nicht mehr da: " + v.text);
+		assertTrue(v.text.contains("1 Teilnehmer ließ sich nicht sicher prüfen"), v.text);
+		Antwort a = ja(v, HOST);
+		assertTrue(a.text.startsWith("✅ Teilnahme ab jetzt nur für: <@&" + R_VIP + ">"), a.text);
+		assertTrue(a.text.contains("entfernt (2)"), a.text);
 		assertEquals(Set.of(A, KAPUTT), Set.copyOf(teilnehmer(g)), "Ungeprüfte bleiben, die Ziehung prüft erneut");
 		assertTrue(a.pings.isEmpty());
+		assertTrue(a.zeilen.isEmpty(), "Knöpfe weg");
 
-		assertTrue(befehl("restrict", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(R_VIP)).text.contains("steht schon"));
+		assertTrue(befehl("restrict", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(R_VIP)).text.contains("Schon auf der Erlaubt-Liste"));
 		Antwort zweite = befehl("restrict", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(R_BANN));
-		assertTrue(zweite.text.startsWith("✅ <@&" + R_BANN + "> zur Erlaubt-Liste hinzugefügt") && zweite.text.contains("einer dieser Rollen"), zweite.text);
+		assertTrue(zweite.text.startsWith("✅ Zur Erlaubt-Liste hinzugefügt: <@&" + R_BANN + ">") && zweite.text.contains("Teilnehmen dürfen jetzt"), zweite.text);
 
 		Antwort eine = befehl("unrestrict", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(R_BANN));
-		assertTrue(eine.text.contains("Weiter erlaubt"), eine.text);
+		assertTrue(eine.text.contains("Weiter erlaubt") && eine.text.contains("2 Entfernte dürfen"), eine.text);
 		Antwort alle = befehl("unrestrict", HOST, "giveaway_id", g.getId());
-		assertTrue(alle.text.startsWith("✅ Rollenbeschränkung aufgehoben"), alle.text);
-		assertTrue(befehl("unrestrict", HOST, "giveaway_id", g.getId()).text.contains("keine Rollenbeschränkung"));
+		assertTrue(alle.text.startsWith("✅ Beschränkung aufgehoben") && alle.text.contains("Wieder dabei (2)"), alle.text);
+		assertEquals(Set.of(A, B, WEG, KAPUTT), Set.copyOf(teilnehmer(g)));
+		assertTrue(befehl("unrestrict", HOST, "giveaway_id", g.getId()).text.contains("keine Beschränkung"));
 		assertTrue(befehl("restrict", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(GUILD_ID)).text.contains("@everyone"));
 	}
 
@@ -730,7 +822,7 @@ class GiveawayRegelnTest {
 		Giveaway g = neu(1);
 		GiveawayRegel.hinzufuegen(g.getId(), Art.SPERRE_ROLLE, R_VIP, HOST);
 		Antwort a = befehl("restrict", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(R_VIP));
-		assertTrue(a.text.contains("Sperre geht vor"), a.text);
+		assertTrue(a.text.contains("die Sperre geht vor"), a.text);
 	}
 
 	@Test
@@ -798,6 +890,309 @@ class GiveawayRegelnTest {
 		assertTrue(a.text.contains("@everyone"), a.text);
 		Long n = DBUtil.getValueFromSQL("SELECT COUNT(*) FROM giveaways WHERE channel_id = ?", Long.class, KANAL);
 		assertEquals(0L, n, "nicht angelegt");
+	}
+
+	// ------------------------------------------- Auswahlmenü, Vorschau, Zurückholen
+
+	Timestamp beitrittszeit(Giveaway g, String id) {
+		return DBUtil.getValueFromSQL("SELECT entered_at FROM giveaway_entries WHERE giveaway_id = ? AND discord_id = ?",
+				Timestamp.class, g.getId(), id);
+	}
+
+	/** Der Fall vom 31.12.: mehrere Rollen und Nutzer in einem Zug, erst danach wird aufgeräumt. */
+	@Test
+	void menueSetztAllesInEinemZug() {
+		Giveaway g = neu(1);
+		eintragen(g, A, B, C, WEG);
+		Antwort m = befehl("restrict", HOST, "giveaway_id", g.getId());
+		assertTrue(m.aufgeschobenEphemeral);
+		assertTrue(m.text.contains("Wer darf bei"), m.text);
+		assertEquals("giveaway_regelwahl_restrict_" + g.getId() + "_" + HOST, m.menueId());
+		Antwort v = waehle(m.menueId(), HOST, List.of(R_VIP, R_BANN), List.of(B));
+		assertTrue(v.text.contains("Das entfernt 1 von 4 Teilnehmern:** " + WEG), v.text);
+		assertEquals(4, teilnehmer(g).size());
+		assertEquals(Regeln.KEINE, GiveawayRegel.laden(g.getId()), "noch nichts gespeichert");
+		Antwort ok = ja(v, HOST);
+		assertTrue(ok.text.contains("Aus der Teilnahme entfernt (1)"), ok.text);
+		Regeln r = GiveawayRegel.laden(g.getId());
+		assertEquals(Set.of(R_VIP, R_BANN), r.erlaubteRollen());
+		assertEquals(Set.of(B), r.erlaubteNutzer());
+		assertEquals(Set.of(A, B, C), Set.copyOf(teilnehmer(g)));
+		var eb = giveaway.buildGiveawayEmbed(g, 0, false, null, null).build();
+		assertTrue(eb.getFields().stream().anyMatch(f -> "Teilnahme nur für".equals(f.getName()) && f.getValue().contains("<@" + B + ">")));
+		assertTrue(kanal.isEmpty());
+	}
+
+	@Test
+	void menueOhneBetroffeneSetztSofort() {
+		Giveaway g = neu(1);
+		eintragen(g, A);
+		Antwort m = befehl("block", HOST, "giveaway_id", g.getId());
+		assertTrue(m.menueId().startsWith("giveaway_regelwahl_block_"));
+		Antwort a = waehle(m.menueId(), HOST, List.of(R_BANN), List.of(B, FREMD));
+		assertTrue(a.text.startsWith("✅ Gesperrt: ") && a.zeilen.isEmpty(), a.text);
+		assertEquals(Set.of(B, FREMD), GiveawayRegel.laden(g.getId()).gesperrteNutzer());
+		assertEquals(Set.of(R_BANN), GiveawayRegel.laden(g.getId()).gesperrteRollen());
+	}
+
+	@Test
+	void menueEveryoneSpeichertNichtsUndBleibtStehen() {
+		Giveaway g = neu(1);
+		String id = "giveaway_regelwahl_restrict_" + g.getId() + "_" + HOST;
+		Antwort a = waehle(id, HOST, List.of(R_VIP, GUILD_ID), List.of(A));
+		assertTrue(a.text.contains("@everyone") && a.text.contains("nichts gespeichert"), a.text);
+		assertEquals(id, a.menueId());
+		assertEquals(Regeln.KEINE, GiveawayRegel.laden(g.getId()), "auch die gültigen nicht");
+	}
+
+	@Test
+	void jederKlickPrueftAufruferRechteUndEnde() {
+		Giveaway g = neu(1);
+		eintragen(g, A, B);
+		String menue = "giveaway_regelwahl_restrict_" + g.getId() + "_";
+		assertTrue(waehle(menue + HOST, FREMD, List.of(R_VIP), List.of()).text.contains("wer den Befehl aufgerufen"));
+		assertTrue(waehle(menue + FREMD, FREMD, List.of(R_VIP), List.of()).text.contains("Keine Berechtigung"), "gebaute customId");
+		assertTrue(waehle("giveaway_regelwahl_restrict_x_1", HOST, List.of(R_VIP), List.of()).text.contains("Ungültig"));
+
+		// Admin öffnet die Vorschau, verliert dann das Recht
+		Antwort v = befehl("restrict", ADMIN, "giveaway_id", g.getId(), "rolle", rollen.get(R_VIP));
+		assertTrue(ja(v, HOST).text.contains("wer den Befehl aufgerufen"), "auch der Host nicht");
+		DBUtil.executeUpdate("UPDATE users SET is_admin = false WHERE discord_id = ?", ADMIN);
+		assertTrue(ja(v, ADMIN).text.contains("Keine Berechtigung"));
+		assertEquals(Regeln.KEINE, GiveawayRegel.laden(g.getId()));
+
+		// Giveaway endet zwischen Vorschau und Klick
+		Antwort v2 = befehl("restrict", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(R_VIP));
+		g.end(B);
+		assertTrue(ja(v2, HOST).text.contains("bereits beendet"));
+		assertTrue(waehle(menue + HOST, HOST, List.of(R_VIP), List.of()).text.contains("bereits beendet"));
+		assertEquals(Set.of(A, B), Set.copyOf(teilnehmer(g)));
+		assertEquals(Regeln.KEINE, GiveawayRegel.laden(g.getId()));
+		// auch direkt in der Datenbank: nichts mehr nach dem Ende
+		assertTrue(GiveawayRegel.hinzufuegenAlle(g.getId(), List.of(new GiveawayRegel.Eintrag(Art.ERLAUBT_ROLLE, R_VIP)), HOST).isEmpty());
+		assertTrue(GiveawayEntry.entfernenUndMerken(g.getId(), List.of(B)).isEmpty());
+	}
+
+	@Test
+	void abbrechenDoppelklickUndAblauf() {
+		Giveaway g = neu(1);
+		eintragen(g, A, B);
+		Antwort v = befehl("restrict", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(R_VIP));
+		assertTrue(klick(v.knopf(GiveawayAuswahl.NEIN).getId(), HOST).text.startsWith("Abgebrochen"));
+		assertNull(ja(v, HOST).text, "nach dem Abbrechen tut Ja nichts mehr");
+		assertEquals(Set.of(A, B), Set.copyOf(teilnehmer(g)));
+		assertEquals(Regeln.KEINE, GiveawayRegel.laden(g.getId()));
+
+		Antwort v2 = befehl("restrict", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(R_VIP));
+		assertTrue(ja(v2, HOST).text.startsWith("✅"));
+		befehl("unrestrict", HOST, "giveaway_id", g.getId());
+		Antwort doppelt = ja(v2, HOST);
+		assertTrue(doppelt.aufgeschoben && doppelt.alle.isEmpty(), "bestätigt, aber ohne Wirkung und ohne die Antwort zu überschreiben");
+		assertEquals(Regeln.KEINE, GiveawayRegel.laden(g.getId()));
+
+		GiveawayAuswahl.gueltigMs = -1;
+		try {
+			Antwort v3 = befehl("restrict", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(R_VIP));
+			assertTrue(ja(v3, HOST).text.contains("abgelaufen"));
+		} finally {
+			GiveawayAuswahl.gueltigMs = 15 * 60 * 1000L;
+		}
+		assertTrue(klick(GiveawayAuswahl.JA + "gibtsnicht", HOST).text.contains("abgelaufen"), "z. B. nach einem Neustart");
+		assertEquals(Set.of(A, B), Set.copyOf(teilnehmer(g)));
+	}
+
+	@Test
+	void gleichzeitigerDoppelklickWirktEinmal() throws Exception {
+		Giveaway g = neu(1);
+		eintragen(g, A, B);
+		Antwort v = befehl("restrict", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(R_VIP));
+		List<Antwort> antworten = new CopyOnWriteArrayList<>();
+		List<Thread> t = new ArrayList<>();
+		for (int i = 0; i < 4; i++) {
+			t.add(new Thread(() -> antworten.add(ja(v, HOST))));
+		}
+		t.forEach(Thread::start);
+		for (Thread x : t) x.join(20_000);
+		assertEquals(4, antworten.size());
+		assertEquals(1, antworten.stream().filter(a -> a.text != null).count(), "genau eine Antwort");
+		assertEquals(List.of(A), teilnehmer(g));
+	}
+
+	/** Zwischen Vorschau und Ja ändert jemand die Regeln so, dass es mehr träfe: noch einmal fragen. */
+	@Test
+	void geaenderteRegelnFragenErneut() {
+		Giveaway g = neu(1);
+		eintragen(g, A, B, C);
+		Antwort v = befehl("block", HOST, "giveaway_id", g.getId(), "nutzer", nutzerOption(B));
+		GiveawayRegel.hinzufuegen(g.getId(), Art.SPERRE_NUTZER, C, ADMIN); // noch nicht aufgeräumt
+		Antwort v2 = ja(v, HOST);
+		assertTrue(v2.text.contains("inzwischen") && v2.text.contains("Das entfernt 2 von 3"), v2.text);
+		assertEquals(3, teilnehmer(g).size());
+		assertTrue(ja(v2, HOST).text.contains("entfernt (2)"));
+		assertEquals(List.of(A), teilnehmer(g));
+	}
+
+	/** Wer nach der Vorschau die Rolle verliert, fliegt nicht ungefragt; wer neu dazukam, schon. */
+	@Test
+	void nurGezeigteUndNeueWerdenEntfernt() {
+		Giveaway g = neu(1);
+		eintragen(g, A, B);
+		Antwort v = befehl("restrict", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(R_VIP));
+		mitglied(A); // Rolle weg
+		eintragen(g, FREMD); // tritt nach der Vorschau bei
+		Antwort a = ja(v, HOST);
+		assertTrue(a.text.contains("entfernt (2)") && a.text.contains("1 Teilnehmer ließ"), a.text);
+		assertEquals(List.of(A), teilnehmer(g));
+	}
+
+	@Test
+	void entfernteKommenMitAlterBeitrittszeitZurueck() {
+		Giveaway g = neu(1);
+		eintragen(g, A, B, C);
+		DBUtil.executeUpdate("UPDATE giveaway_entries SET entered_at = '2026-12-24 18:00+01' WHERE giveaway_id = ? AND discord_id = ?", g.getId(), B);
+		Timestamp alt = beitrittszeit(g, B);
+		ja(befehl("block", HOST, "giveaway_id", g.getId(), "nutzer", nutzerOption(B), "rolle", rollen.get(R_BANN)), HOST);
+		assertEquals(List.of(A), teilnehmer(g));
+		assertEquals(Set.of(B, C), Set.copyOf(GiveawayEntry.entfernte(g.getId())));
+
+		Antwort u = befehl("unblock", HOST, "giveaway_id", g.getId(), "eintrag", "nutzer:" + B);
+		assertTrue(u.text.contains("Wieder dabei (1): Name12") && u.text.contains("1 Entfernter darf"), u.text);
+		assertTrue(u.pings.isEmpty());
+		assertEquals(alt, beitrittszeit(g, B));
+		assertEquals(List.of(C), GiveawayEntry.entfernte(g.getId()), "C hat noch die gesperrte Rolle");
+		assertTrue(befehl("unblock", HOST, "giveaway_id", g.getId(), "eintrag", "rolle:" + R_BANN).text.contains("Wieder dabei (1)"));
+		assertEquals(Set.of(A, B, C), Set.copyOf(teilnehmer(g)));
+	}
+
+	/** Weitere Erlaubnis holt zurück – der Weg aus dem Vorfall heraus. */
+	@Test
+	void weitereErlaubnisHoltZurueck() {
+		Giveaway g = neu(1);
+		mitglied(B, R_BANN);
+		eintragen(g, A, B, FREMD);
+		ja(befehl("restrict", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(R_VIP)), HOST);
+		assertEquals(List.of(A), teilnehmer(g));
+		Antwort a = befehl("restrict", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(R_BANN));
+		assertTrue(a.text.contains("Wieder dabei (1): Name12"), a.text);
+		Antwort n = befehl("restrict", HOST, "giveaway_id", g.getId(), "nutzer", nutzerOption(FREMD));
+		assertTrue(n.text.contains("Wieder dabei (1): Name16"), n.text);
+		assertEquals(Set.of(A, B, FREMD), Set.copyOf(teilnehmer(g)));
+		// einzelnen Nutzer wieder streichen: kein Rauswurf, aber Hinweis
+		Antwort weg = befehl("unrestrict", HOST, "giveaway_id", g.getId(), "nutzer", nutzerOption(FREMD));
+		assertTrue(weg.text.contains("1 Teilnehmer erfüllt die Regeln damit nicht mehr"), weg.text);
+		assertEquals(3, teilnehmer(g).size());
+		assertTrue(befehl("unrestrict", HOST, "giveaway_id", g.getId(), "nutzer", nutzerOption(FREMD)).text.contains("steht nicht auf"));
+	}
+
+	@Test
+	void vonHandEntfernteKommenNichtZurueck() {
+		Giveaway g = neu(1);
+		eintragen(g, A, B, FREMD);
+		// B: erst Regel, dann selbst wieder dabei (Merker noch da), dann von Hand entfernt
+		ja(befehl("restrict", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(R_VIP)), HOST);
+		eintragen(g, B);
+		assertTrue(befehl("removeparticipant", ADMIN, "giveaway_id", g.getId(), "who", B).text.startsWith("✅"));
+		// FREMD: durch die Regel draußen, dann ausdrücklich entfernt
+		assertTrue(befehl("removeparticipant", ADMIN, "giveaway_id", g.getId(), "who", FREMD).text.contains("nicht mehr automatisch"));
+		assertTrue(befehl("removeparticipant", ADMIN, "giveaway_id", g.getId(), "who", FREMD).text.contains("nimmt nicht teil"));
+		befehl("unrestrict", HOST, "giveaway_id", g.getId());
+		assertEquals(List.of(A), teilnehmer(g));
+	}
+
+	@Test
+	void entfernterOhneLadbareRollenBleibtGemerkt() {
+		Giveaway g = neu(1);
+		eintragen(g, KAPUTT);
+		GiveawayRegel.hinzufuegen(g.getId(), Art.SPERRE_ROLLE, R_BANN, HOST);
+		ja(befehl("block", HOST, "giveaway_id", g.getId(), "nutzer", nutzerOption(KAPUTT)), HOST);
+		Antwort a = befehl("unblock", HOST, "giveaway_id", g.getId(), "eintrag", "nutzer:" + KAPUTT);
+		assertTrue(a.text.contains("1 Entfernter ließ sich gerade nicht prüfen"), a.text);
+		assertEquals(List.of(KAPUTT), GiveawayEntry.entfernte(g.getId()));
+	}
+
+	/** Löschen und Merken gehören zusammen: scheitert das Merken, bleibt der Teilnehmer. */
+	@Test
+	void ohneMerkenKeinEntfernen() {
+		Giveaway g = neu(1);
+		eintragen(g, A, B);
+		DBUtil.executeUpdate("ALTER TABLE giveaway_entfernt RENAME TO giveaway_entfernt_testweg");
+		try {
+			Antwort a = ja(befehl("restrict", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(R_VIP)), HOST);
+			assertTrue(a.text.contains("ließen sich gerade nicht austragen"), a.text);
+			assertEquals(Set.of(A, B), Set.copyOf(teilnehmer(g)));
+		} finally {
+			DBUtil.executeUpdate("ALTER TABLE giveaway_entfernt_testweg RENAME TO giveaway_entfernt");
+		}
+	}
+
+	/** Teilnehmer nicht lesbar darf nie „betrifft niemanden“ heißen. */
+	@Test
+	void teilnehmerNichtLesbarSpeichertNichts() {
+		Giveaway g = neu(1);
+		eintragen(g, A, B);
+		DBUtil.executeUpdate("ALTER TABLE giveaway_entries RENAME TO giveaway_entries_testweg");
+		try {
+			Antwort a = befehl("restrict", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(R_VIP));
+			assertTrue(a.text.contains("Nichts geändert"), a.text);
+		} finally {
+			DBUtil.executeUpdate("ALTER TABLE giveaway_entries_testweg RENAME TO giveaway_entries");
+		}
+		assertEquals(Regeln.KEINE, GiveawayRegel.laden(g.getId()));
+	}
+
+	/** Größenordnung des Vorfalls: 166 von 186, Antwort passt in eine Nachricht. */
+	@Test
+	void vorschauBeiVielenTeilnehmern() {
+		Giveaway g = neu(1);
+		for (int i = 100; i < 286; i++) {
+			String id = "9200000000000001" + i;
+			Member m = mitglied(id, i < 120 ? new String[] { R_VIP } : new String[0]);
+			when(m.getEffectiveName()).thenReturn("Ein_ziemlich_langer_Name_" + i);
+			eintragen(g, id);
+		}
+		Antwort v = befehl("restrict", HOST, "giveaway_id", g.getId(), "rolle", rollen.get(R_VIP));
+		assertTrue(v.text.contains("Das entfernt 166 von 186 Teilnehmern") && v.text.contains("weitere"), v.text);
+		assertTrue(v.text.contains("Noch ist nichts gespeichert"), "nicht abgeschnitten");
+		Antwort a = ja(v, HOST);
+		assertTrue(a.text.contains("entfernt (166)"), a.text);
+		assertEquals(20, teilnehmer(g).size());
+		assertTrue(befehl("unrestrict", HOST, "giveaway_id", g.getId()).text.contains("Wieder dabei (166)"));
+		assertEquals(186, teilnehmer(g).size());
+	}
+
+	@Test
+	void knopfBeiNurErlaubtenNutzern() {
+		Giveaway g = neu(1);
+		GiveawayRegel.hinzufuegen(g.getId(), Art.ERLAUBT_NUTZER, A, HOST);
+		assertTrue(knopf(g, B).text.contains("nur ausgewählte Nutzer"));
+		assertTrue(knopf(g, A).text.startsWith("Du nimmst nun"));
+		assertTrue(giveaway.regelUebersicht(GiveawayRegel.laden(g.getId()), guild, jda).contains("Nur für diese Nutzer: Name11"));
+	}
+
+	/** Bestehende Tabelle mit altem CHECK (Stand Produktiv am 31.12.2026), auch mit anderem Constraint-Namen. */
+	@Test
+	void migrationErweitertAltenCheck() throws Exception {
+		String oid = "SELECT oid::bigint FROM pg_constraint WHERE conrelid = 'giveaway_regeln'::regclass AND contype = 'c'";
+		var start = lostmanager.dbutil.Connection.class.getDeclaredMethod("addMissingColumns");
+		start.setAccessible(true);
+		for (String name : new String[] { "giveaway_regeln_art_check", "ganz_anders" }) {
+			Giveaway g = neu(1);
+			DBUtil.executeUpdate("DROP TABLE giveaway_regeln");
+			DBUtil.executeUpdate("CREATE TABLE giveaway_regeln (giveaway_id BIGINT NOT NULL REFERENCES giveaways(id) ON DELETE CASCADE, "
+					+ "art TEXT NOT NULL CONSTRAINT " + name + " CHECK (art IN ('sperre_nutzer', 'sperre_rolle', 'erlaubt_rolle')), "
+					+ "ziel_id VARCHAR(20) NOT NULL, angelegt_von VARCHAR(20), "
+					+ "angelegt_am TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (giveaway_id, art, ziel_id))");
+			assertEquals(1, GiveawayRegel.hinzufuegen(g.getId(), Art.ERLAUBT_ROLLE, R_VIP, HOST));
+			assertEquals(-1, GiveawayRegel.hinzufuegen(g.getId(), Art.ERLAUBT_NUTZER, A, HOST), "alter CHECK lehnt ab");
+			start.invoke(null);
+			assertEquals(1, GiveawayRegel.hinzufuegen(g.getId(), Art.ERLAUBT_NUTZER, A, HOST));
+			assertEquals(Set.of(R_VIP), GiveawayRegel.laden(g.getId()).erlaubteRollen(), "alte Regel bleibt");
+			assertNull(DBUtil.executeUpdate("INSERT INTO giveaway_regeln (giveaway_id, art, ziel_id) VALUES (?, 'quatsch', '1')", g.getId()));
+			Long vorher = DBUtil.getValueFromSQL(oid, Long.class);
+			assertNotNull(vorher);
+			start.invoke(null);
+			assertEquals(vorher, DBUtil.getValueFromSQL(oid, Long.class), "zweiter Start fasst den CHECK nicht an");
+		}
 	}
 
 	// --------------------------------------------------------------- setprize

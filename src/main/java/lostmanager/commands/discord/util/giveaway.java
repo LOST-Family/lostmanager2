@@ -35,7 +35,9 @@ import net.dv8tion.jda.api.entities.emoji.Emoji;
 import net.dv8tion.jda.api.events.interaction.command.CommandAutoCompleteInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
+import net.dv8tion.jda.api.events.interaction.component.EntitySelectInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
+import net.dv8tion.jda.api.interactions.InteractionHook;
 import net.dv8tion.jda.api.interactions.commands.Command;
 import net.dv8tion.jda.api.interactions.commands.OptionMapping;
 import net.dv8tion.jda.api.interactions.commands.OptionType;
@@ -44,6 +46,7 @@ import net.dv8tion.jda.api.interactions.commands.build.OptionData;
 import net.dv8tion.jda.api.interactions.commands.build.SlashCommandData;
 import net.dv8tion.jda.api.interactions.commands.build.SubcommandData;
 import net.dv8tion.jda.api.utils.MarkdownSanitizer;
+import net.dv8tion.jda.api.interactions.components.LayoutComponent;
 import net.dv8tion.jda.api.interactions.components.buttons.Button;
 
 @SuppressWarnings("null")
@@ -665,11 +668,17 @@ public class giveaway extends ListenerAdapter {
         String whoId = event.getOption("who").getAsString();
         
         if (!GiveawayEntry.hasEntry(giveawayId, whoId)) {
-            event.reply("❌ Dieser User nimmt nicht teil.").setEphemeral(true).queue();
+            // Durch eine Regel entfernt? Dann heißt der Befehl: soll auch nicht zurückkommen.
+            event.reply(GiveawayEntry.vergessen(giveawayId, whoId)
+                    ? "✅ Dieser User nimmt gerade nicht teil (durch eine Teilnahmeregel entfernt) und wird auch nicht mehr automatisch zurückgeholt."
+                    : "❌ Dieser User nimmt nicht teil.").setEphemeral(true).queue();
             return;
         }
 
         boolean removed = GiveawayEntry.removeEntry(giveawayId, whoId);
+        // Auch vergessen, falls eine Regel ihn früher (oder gerade eben) entfernt hatte: Von Hand
+        // Entfernte kommen bei unblock/unrestrict nicht zurück.
+        GiveawayEntry.vergessen(giveawayId, whoId);
         if (removed) {
             String name = whoId;
             net.dv8tion.jda.api.entities.Member member = event.getGuild() != null ? event.getGuild().getMemberById(whoId) : null;
@@ -679,7 +688,8 @@ public class giveaway extends ListenerAdapter {
             } else if (dUser != null) {
                 name = dUser.getName();
             }
-            event.reply("✅ Teilnehmer `" + name + "` erfolgreich entfernt.").setEphemeral(true).queue();
+            event.reply("✅ Teilnehmer `" + name + "` erfolgreich entfernt.").setEphemeral(true)
+                    .setAllowedMentions(KEINE_PINGS).queue();
             editGiveawayMessage(giveaway, event.getJDA(), null);
         } else {
             event.reply("❌ Fehler beim Entfernen.").setEphemeral(true).queue();
@@ -857,96 +867,80 @@ public class giveaway extends ListenerAdapter {
 
     /** Antwort nach deferReply(true): nur für den Aufrufer, ohne Pings, höchstens 2000 Zeichen. */
     private static void antworten(SlashCommandInteractionEvent event, String text) {
-        event.getHook().editOriginal(kuerzen(text, 2000)).setAllowedMentions(KEINE_PINGS).queue();
+        antworten(event.getHook(), text);
+    }
+
+    /** Ebenso nach deferEdit(); ohne {@code zeilen} verschwinden Menü und Knöpfe. */
+    static void antworten(InteractionHook hook, String text, LayoutComponent... zeilen) {
+        hook.editOriginal(kuerzen(text, 2000)).setComponents(zeilen).setAllowedMentions(KEINE_PINGS).queue();
+    }
+
+    /** Nach dem Aufschieben: Datenbank und Rollen-Abfragen nicht im JDA-Ereignis-Thread. */
+    static void imHintergrund(InteractionHook hook, Runnable aufgabe) {
+        try {
+            langsam.execute(() -> {
+                try {
+                    aufgabe.run();
+                } catch (RuntimeException e) {
+                    System.err.println("Giveaway-Regeln: " + e);
+                    antworten(hook, "❌ Da ist etwas schiefgegangen. Sieh mit `/giveaway participants` nach, was gilt, "
+                            + "und versuch es dann noch einmal.");
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            antworten(hook, "❌ Der Bot startet gerade neu. Nichts geändert – bitte gleich noch einmal versuchen.");
+        }
     }
 
     /**
-     * Gemeinsamer Anfang der Regel-Befehle (nach deferReply): Giveaway da, Recht wie setwinners,
-     * noch nicht beendet. {@code null}, wenn schon geantwortet wurde.
+     * Gemeinsamer Anfang der Regel-Befehle und jedes Menü-/Knopfklicks dazu (nach dem Aufschieben):
+     * Giveaway da, Recht wie setwinners, noch nicht beendet. {@code null}, wenn schon geantwortet wurde.
      */
-    private Giveaway vorpruefen(SlashCommandInteractionEvent event) {
-        long giveawayId = event.getOption("giveaway_id").getAsLong();
+    static Giveaway vorpruefen(InteractionHook hook, String userId, Member member, long giveawayId) {
         Giveaway giveaway = Giveaway.getById(giveawayId);
         if (giveaway == null) {
-            antworten(event, "❌ Giveaway mit ID `" + giveawayId + "` nicht gefunden.");
+            antworten(hook, "❌ Giveaway mit ID `" + giveawayId + "` nicht gefunden.");
             return null;
         }
-        if (!darfGiveawayAendern(event, giveaway)) {
-            antworten(event, "❌ Keine Berechtigung! Das kann nur der Host dieses Giveaways oder ein Admin.");
+        if (!darfGiveawayAendern(userId, member, giveaway)) {
+            antworten(hook, "❌ Keine Berechtigung! Das kann nur der Host dieses Giveaways oder ein Admin.");
             return null;
         }
         if (giveaway.isEnded()) {
-            antworten(event, "❌ Dieses Giveaway ist bereits beendet – Teilnahmeregeln lassen sich nur bei laufenden ändern.");
+            antworten(hook, "❌ Dieses Giveaway ist bereits beendet – Teilnahmeregeln lassen sich nur bei laufenden ändern.");
             return null;
         }
         return giveaway;
     }
 
-    private void handleBlock(SlashCommandInteractionEvent event) {
+    /** block/unblock/restrict/unrestrict: aufschieben, im Hintergrund vorprüfen, dann weiter. */
+    private static void regelBefehl(SlashCommandInteractionEvent event, java.util.function.Consumer<Giveaway> weiter) {
         event.deferReply(true).queue();
-        Giveaway giveaway = vorpruefen(event);
-        if (giveaway == null) return;
+        imHintergrund(event.getHook(), () -> {
+            Giveaway giveaway = vorpruefen(event.getHook(), event.getUser().getId(), event.getMember(),
+                    event.getOption("giveaway_id").getAsLong());
+            if (giveaway != null) weiter.accept(giveaway);
+        });
+    }
 
-        OptionMapping nutzerOpt = event.getOption("nutzer");
-        OptionMapping rolleOpt = event.getOption("rolle");
-        if (nutzerOpt == null && rolleOpt == null) {
-            antworten(event, "❌ Gib einen `nutzer` oder eine `rolle` an, die gesperrt werden soll.");
-            return;
-        }
-        JDA jda = event.getJDA();
-        Guild guild = guildVon(giveaway, jda);
-        Role rolle = rolleOpt != null ? rolleOpt.getAsRole() : null;
-        if (rolle != null) {
-            String problem = rollenProblem(rolle, guild, false);
-            if (problem != null) {
-                antworten(event, problem);
-                return;
-            }
-        }
+    /** Ohne Rolle/Nutzer kommt das Auswahlmenü, sonst direkt (mit Vorschau, falls es Teilnehmer trifft). */
+    private void handleBlock(SlashCommandInteractionEvent event) {
+        regelBefehl(event, g -> GiveawayAuswahl.starten(event, g, GiveawayAuswahl.Modus.BLOCK));
+    }
 
-        StringBuilder sb = new StringBuilder();
-        String von = event.getUser().getId();
-        boolean etwasGilt = false; // neu oder schon vorhanden – dann wird aufgeräumt
-        if (nutzerOpt != null) {
-            String id = nutzerOpt.getAsUser().getId();
-            String name = anzeigename(guild, jda, id);
-            int r = GiveawayRegel.hinzufuegen(giveaway.getId(), GiveawayRegel.Art.SPERRE_NUTZER, id, von);
-            if (r < 0) {
-                sb.append("❌ Fehler beim Speichern der Sperre für ").append(name).append(". Bitte erneut versuchen.\n");
-            } else {
-                etwasGilt = true;
-                sb.append(r == 1 ? "✅ Gesperrt: " + name : "ℹ️ " + name + " war schon gesperrt.").append("\n");
-            }
-        }
-        if (rolle != null) {
-            int r = GiveawayRegel.hinzufuegen(giveaway.getId(), GiveawayRegel.Art.SPERRE_ROLLE, rolle.getId(), von);
-            if (r < 0) {
-                sb.append("❌ Fehler beim Speichern der Rollensperre. Bitte erneut versuchen.\n");
-            } else {
-                etwasGilt = true;
-                sb.append(r == 1 ? "✅ Gesperrt: alle mit <@&" + rolle.getId() + ">"
-                        : "ℹ️ <@&" + rolle.getId() + "> war schon gesperrt.").append("\n");
-            }
-        }
-        if (!etwasGilt) {
-            antworten(event, sb.toString().trim());
-            return;
-        }
-
-        Bericht bericht = aufraeumen(giveaway, jda);
-        sb.append(berichtText(bericht, guild, jda));
-        sb.append("\nDie Sperre sieht nur, wer das Giveaway verwaltet; Gesperrte erfahren es erst beim Klick auf „Teilnehmen“.");
-        antworten(event, sb.toString());
-        if (!bericht.entfernt().isEmpty()) {
-            editGiveawayMessage(giveaway, jda, null);
-        }
+    private void handleRestrict(SlashCommandInteractionEvent event) {
+        regelBefehl(event, g -> GiveawayAuswahl.starten(event, g, GiveawayAuswahl.Modus.RESTRICT));
     }
 
     private void handleUnblock(SlashCommandInteractionEvent event) {
-        event.deferReply(true).queue();
-        Giveaway giveaway = vorpruefen(event);
-        if (giveaway == null) return;
+        regelBefehl(event, g -> unblock(event, g));
+    }
 
+    private void handleUnrestrict(SlashCommandInteractionEvent event) {
+        regelBefehl(event, g -> unrestrict(event, g));
+    }
+
+    private static void unblock(SlashCommandInteractionEvent event, Giveaway giveaway) {
         String[] eintrag = eintragLesen(event.getOption("eintrag").getAsString());
         if (eintrag == null) {
             antworten(event, "❌ Bitte einen Eintrag aus der Vorschlagsliste wählen (oder eine Nutzer-/Rollen-ID angeben).");
@@ -955,26 +949,29 @@ public class giveaway extends ListenerAdapter {
         JDA jda = event.getJDA();
         Guild guild = guildVon(giveaway, jda);
         String id = eintrag[1];
-        int r = -2;
-        String was = null;
-        if (!"rolle".equals(eintrag[0])) {
-            r = GiveawayRegel.entfernen(giveaway.getId(), GiveawayRegel.Art.SPERRE_NUTZER, id);
-            was = anzeigename(guild, jda, id);
-        }
-        if (r <= 0 && !"nutzer".equals(eintrag[0])) {
-            int rr = GiveawayRegel.entfernen(giveaway.getId(), GiveawayRegel.Art.SPERRE_ROLLE, id);
-            if (rr != 0 || r == -2) {
-                r = rr;
-                was = "<@&" + id + ">";
+        synchronized (GiveawayAuswahl.schloss(giveaway.getId())) {
+            int r = -2;
+            String was = null;
+            if (!"rolle".equals(eintrag[0])) {
+                r = GiveawayRegel.entfernen(giveaway.getId(), GiveawayRegel.Art.SPERRE_NUTZER, id);
+                was = anzeigename(guild, jda, id);
             }
-        }
-        if (r < 0) {
-            antworten(event, "❌ Fehler beim Aufheben der Sperre. Bitte erneut versuchen.");
-        } else if (r == 0) {
-            antworten(event, "ℹ️ Dafür gibt es bei diesem Giveaway keine Sperre.");
-        } else {
-            antworten(event, "✅ Sperre aufgehoben: " + was + "\nWer deswegen aus der Teilnahme entfernt wurde, muss selbst "
-                    + "wieder auf „Teilnehmen“ klicken (oder du nimmst ihn per `/giveaway addparticipant` auf).");
+            if (r <= 0 && !"nutzer".equals(eintrag[0])) {
+                int rr = GiveawayRegel.entfernen(giveaway.getId(), GiveawayRegel.Art.SPERRE_ROLLE, id);
+                if (rr != 0 || r == -2) {
+                    r = rr;
+                    was = "<@&" + id + ">";
+                }
+            }
+            if (r < 0) {
+                antworten(event, "❌ Fehler beim Aufheben der Sperre. Bitte erneut versuchen.");
+            } else if (r == 0) {
+                antworten(event, "ℹ️ Dafür gibt es bei diesem Giveaway keine Sperre.");
+            } else {
+                GiveawayAuswahl.Rueckkehr zurueck = GiveawayAuswahl.zurueckholen(giveaway, jda);
+                antworten(event, "✅ Sperre aufgehoben: " + was + "\n" + zurueck.text(guild, jda, true));
+                if (!zurueck.wieder().isEmpty()) editGiveawayMessage(giveaway, jda, null);
+            }
         }
     }
 
@@ -997,92 +994,73 @@ public class giveaway extends ListenerAdapter {
         return null;
     }
 
-    private void handleRestrict(SlashCommandInteractionEvent event) {
-        event.deferReply(true).queue();
-        Giveaway giveaway = vorpruefen(event);
-        if (giveaway == null) return;
-
+    private static void unrestrict(SlashCommandInteractionEvent event, Giveaway giveaway) {
         JDA jda = event.getJDA();
         Guild guild = guildVon(giveaway, jda);
-        Role rolle = event.getOption("rolle").getAsRole();
-        String problem = rollenProblem(rolle, guild, true);
-        if (problem != null) {
-            antworten(event, problem);
-            return;
-        }
-        int r = GiveawayRegel.hinzufuegen(giveaway.getId(), GiveawayRegel.Art.ERLAUBT_ROLLE, rolle.getId(),
-                event.getUser().getId());
-        if (r < 0) {
-            antworten(event, "❌ Fehler beim Speichern der Beschränkung. Bitte erneut versuchen.");
-            return;
-        }
-        Regeln regeln = GiveawayRegel.laden(giveaway.getId());
-        boolean mehrere = regeln != null && regeln.erlaubteRollen().size() > 1;
-        StringBuilder sb = new StringBuilder();
-        if (r == 0) {
-            sb.append("ℹ️ <@&").append(rolle.getId()).append("> steht schon auf der Erlaubt-Liste.");
-        } else if (mehrere) {
-            sb.append("✅ <@&").append(rolle.getId()).append("> zur Erlaubt-Liste hinzugefügt.");
-        } else {
-            sb.append("✅ Teilnahme ab jetzt nur für <@&").append(rolle.getId()).append(">.");
-        }
-        if (regeln != null) {
-            if (mehrere) {
-                sb.append("\nTeilnehmen dürfen jetzt alle mit einer dieser Rollen: ")
-                        .append(rollenErwaehnungen(regeln.erlaubteRollen(), 400));
+        OptionMapping rolleOpt = event.getOption("rolle");
+        OptionMapping nutzerOpt = event.getOption("nutzer");
+        long id = giveaway.getId();
+        synchronized (GiveawayAuswahl.schloss(id)) {
+            StringBuilder sb = new StringBuilder();
+            boolean geaendert = false;
+            if (rolleOpt == null && nutzerOpt == null) {
+                int n = GiveawayRegel.erlaubtListeEntfernen(id);
+                if (n < 0) {
+                    antworten(event, "❌ Fehler beim Aufheben der Beschränkung. Bitte erneut versuchen.");
+                    return;
+                }
+                if (n == 0) {
+                    antworten(event, "ℹ️ Dieses Giveaway hatte keine Beschränkung.");
+                    return;
+                }
+                geaendert = true;
+                sb.append("✅ Beschränkung aufgehoben.");
+            } else {
+                if (rolleOpt != null) {
+                    String r = rolleOpt.getAsRole().getId();
+                    geaendert |= vonErlaubtListe(id, GiveawayRegel.Art.ERLAUBT_ROLLE, r, "<@&" + r + ">", sb);
+                }
+                if (nutzerOpt != null) {
+                    String n = nutzerOpt.getAsUser().getId();
+                    geaendert |= vonErlaubtListe(id, GiveawayRegel.Art.ERLAUBT_NUTZER, n, anzeigename(guild, jda, n), sb);
+                }
+                if (!geaendert) {
+                    antworten(event, sb.toString().trim());
+                    return;
+                }
             }
-            if (regeln.gesperrteRollen().contains(rolle.getId())) {
-                sb.append("\n⚠️ Diese Rolle ist zugleich gesperrt – die Sperre geht vor.");
+
+            Regeln regeln = GiveawayRegel.laden(id);
+            if (regeln != null && regeln.beschraenkt()) {
+                sb.append("\nWeiter erlaubt: ").append(erlaubteText(regeln, guild, jda, 400));
+            } else if (regeln != null) {
+                sb.append("\nJetzt darf wieder jeder teilnehmen (Sperren gelten weiter).");
             }
+            GiveawayAuswahl.Rueckkehr zurueck = GiveawayAuswahl.zurueckholen(giveaway, jda);
+            sb.append("\n").append(zurueck.text(guild, jda, true));
+            if (regeln != null && regeln.beschraenkt()) {
+                // Einen Eintrag von mehreren zu streichen verschärft die Regel. Ausgetragen wird hier
+                // niemand (kein Rauswurf ohne Vorschau), die Auslosung lässt sie aus – aber sagen.
+                List<String> entries = GiveawayEntry.laden(id);
+                int raus = entries == null ? 0
+                        : GiveawayAuswahl.pruefen(giveaway, regeln, entries, jda).unpassend().size();
+                if (raus > 0) {
+                    sb.append("\n⚠️ ").append(raus).append(raus == 1 ? " Teilnehmer erfüllt" : " Teilnehmer erfüllen")
+                            .append(" die Regeln damit nicht mehr: noch eingetragen, bei der Auslosung aber nicht im Topf.");
+                }
+            }
+            antworten(event, sb.toString().trim());
+            editGiveawayMessage(giveaway, jda, null);
         }
-        Bericht bericht = aufraeumen(giveaway, jda);
-        sb.append("\n").append(berichtText(bericht, guild, jda));
-        antworten(event, sb.toString());
-        // Immer: das Embed zeigt jetzt „Teilnahme nur für“.
-        editGiveawayMessage(giveaway, jda, null);
     }
 
-    private void handleUnrestrict(SlashCommandInteractionEvent event) {
-        event.deferReply(true).queue();
-        Giveaway giveaway = vorpruefen(event);
-        if (giveaway == null) return;
-
-        JDA jda = event.getJDA();
-        OptionMapping rolleOpt = event.getOption("rolle");
-        String text;
-        if (rolleOpt != null) {
-            Role rolle = rolleOpt.getAsRole();
-            int r = GiveawayRegel.entfernen(giveaway.getId(), GiveawayRegel.Art.ERLAUBT_ROLLE, rolle.getId());
-            if (r < 0) {
-                antworten(event, "❌ Fehler beim Aufheben der Beschränkung. Bitte erneut versuchen.");
-                return;
-            }
-            if (r == 0) {
-                antworten(event, "ℹ️ <@&" + rolle.getId() + "> steht nicht auf der Erlaubt-Liste.");
-                return;
-            }
-            Regeln regeln = GiveawayRegel.laden(giveaway.getId());
-            text = "✅ <@&" + rolle.getId() + "> von der Erlaubt-Liste genommen.";
-            if (regeln != null && !regeln.erlaubteRollen().isEmpty()) {
-                text += "\nWeiter erlaubt: " + rollenErwaehnungen(regeln.erlaubteRollen(), 800);
-            } else {
-                text += "\nJetzt darf wieder jeder teilnehmen (Sperren gelten weiter).";
-            }
-        } else {
-            int n = GiveawayRegel.alleEntfernen(giveaway.getId(), GiveawayRegel.Art.ERLAUBT_ROLLE);
-            if (n < 0) {
-                antworten(event, "❌ Fehler beim Aufheben der Beschränkung. Bitte erneut versuchen.");
-                return;
-            }
-            if (n == 0) {
-                antworten(event, "ℹ️ Dieses Giveaway hatte keine Rollenbeschränkung.");
-                return;
-            }
-            text = "✅ Rollenbeschränkung aufgehoben – jetzt darf wieder jeder teilnehmen (Sperren gelten weiter).";
-        }
-        text += "\nWer vorher entfernt wurde, muss selbst wieder auf „Teilnehmen“ klicken.";
-        antworten(event, text);
-        editGiveawayMessage(giveaway, jda, null);
+    /** Ein Eintrag weg von der Erlaubt-Liste, Ergebnis als Zeile in {@code sb}; true = entfernt. */
+    private static boolean vonErlaubtListe(long giveawayId, GiveawayRegel.Art art, String id, String name, StringBuilder sb) {
+        int r = GiveawayRegel.entfernen(giveawayId, art, id);
+        sb.append(r < 0 ? "❌ Fehler beim Entfernen von " + name + ". Bitte erneut versuchen.\n"
+                : r == 0 ? "ℹ️ " + name + " steht nicht auf der Erlaubt-Liste.\n"
+                        : "✅ " + name + " von der Erlaubt-Liste genommen.\n");
+        return r > 0;
     }
 
     /**
@@ -1144,8 +1122,11 @@ public class giveaway extends ListenerAdapter {
     static String ablehnungFuerTeilnehmer(Beitritt b) {
         return switch (b.ergebnis()) {
             case GESPERRT -> "❌ Du bist von diesem Giveaway ausgeschlossen.";
-            case NICHT_ERLAUBT -> "❌ An diesem Giveaway kann nur teilnehmen, wer eine dieser Rollen hat: "
-                    + rollenErwaehnungen(b.regeln().erlaubteRollen(), 1500);
+            case NICHT_ERLAUBT -> b.regeln().erlaubteRollen().isEmpty()
+                    ? "❌ An diesem Giveaway können nur ausgewählte Nutzer teilnehmen."
+                    : "❌ An diesem Giveaway kann nur teilnehmen, wer eine dieser Rollen hat"
+                            + (b.regeln().erlaubteNutzer().isEmpty() ? "" : " oder eigens ausgewählt wurde") + ": "
+                            + rollenErwaehnungen(b.regeln().erlaubteRollen(), 1500);
             case KEIN_MITGLIED -> "❌ Teilnehmen kann nur, wer auf dem Server ist.";
             default -> "⚠️ Deine Teilnahme ließ sich gerade nicht prüfen. Bitte versuch es gleich noch einmal.";
         };
@@ -1155,8 +1136,10 @@ public class giveaway extends ListenerAdapter {
         return switch (b.ergebnis()) {
             case GESPERRT -> "❌ " + name + " ist für dieses Giveaway gesperrt und wurde nicht hinzugefügt. "
                     + "Aufheben mit `/giveaway unblock`.";
-            case NICHT_ERLAUBT -> "❌ " + name + " hat keine der erlaubten Rollen ("
-                    + rollenErwaehnungen(b.regeln().erlaubteRollen(), 1500) + ") und wurde nicht hinzugefügt.";
+            case NICHT_ERLAUBT -> "❌ " + name + (b.regeln().erlaubteRollen().isEmpty()
+                    ? " steht nicht auf der Erlaubt-Liste"
+                    : " hat keine der erlaubten Rollen (" + rollenErwaehnungen(b.regeln().erlaubteRollen(), 1500) + ")")
+                    + " und wurde nicht hinzugefügt. Einzeln erlauben: `/giveaway restrict` mit `nutzer`.";
             case KEIN_MITGLIED -> "❌ " + name + " ist nicht auf dem Server. Bei diesem Giveaway gelten Rollenregeln – "
                     + "nicht hinzugefügt.";
             default -> "⚠️ Die Teilnahme von " + name + " ließ sich gerade nicht prüfen – nicht hinzugefügt. "
@@ -1212,68 +1195,9 @@ public class giveaway extends ListenerAdapter {
         return new Auswahl(berechtigt, raus, null);
     }
 
-    /** @param fehler Regeln nicht ladbar – nichts geprüft */
-    record Bericht(List<String> entfernt, int ungeprueft, boolean fehler) {}
-
-    /**
-     * Nach block/restrict: bestehende Teilnehmer, die nicht mehr passen, austragen – auch von
-     * Hand hinzugefügte, ohne Ausnahme. Wessen Rollen sich gerade nicht laden lassen, bleibt
-     * drin; die Ziehung prüft ihn erneut.
-     */
-    static Bericht aufraeumen(Giveaway giveaway, JDA jda) {
-        Regeln regeln = GiveawayRegel.laden(giveaway.getId());
-        if (regeln == null) {
-            return new Bericht(List.of(), 0, true);
-        }
-        List<String> entries = giveaway.getEntryDiscordIds();
-        Guild guild = regeln.brauchtRollen() ? guildVon(giveaway, jda) : null;
-        Map<String, Ergebnis> erg = GiveawayTeilnahme.pruefeAlle(regeln, entries,
-                id -> GiveawayTeilnahme.ausDiscord(guild, id));
-        List<String> entfernt = new ArrayList<>();
-        int ungeprueft = 0;
-        for (var e : erg.entrySet()) {
-            if (e.getValue() == Ergebnis.UNBEKANNT) {
-                ungeprueft++;
-            } else if (!e.getValue().darf() && GiveawayEntry.removeEntry(giveaway.getId(), e.getKey())) {
-                entfernt.add(e.getKey());
-            }
-        }
-        return new Bericht(entfernt, ungeprueft, false);
-    }
-
-    /** Für den Aufrufer: wer entfernt wurde, Namen ohne Pings, bei vielen gekürzt. */
-    static String berichtText(Bericht b, Guild guild, JDA jda) {
-        if (b.fehler()) {
-            return "⚠️ Die bestehenden Teilnehmer ließen sich gerade nicht prüfen – die Auslosung prüft sie erneut.";
-        }
-        StringBuilder sb = new StringBuilder();
-        if (b.entfernt().isEmpty()) {
-            sb.append("Kein bisheriger Teilnehmer war betroffen.");
-        } else {
-            sb.append("Aus der Teilnahme entfernt (").append(b.entfernt().size()).append("): ");
-            sb.append(namensliste(b.entfernt(), guild, jda, 1200));
-        }
-        if (b.ungeprueft() > 0) {
-            sb.append("\n⚠️ ").append(b.ungeprueft())
-                    .append(b.ungeprueft() == 1 ? " Teilnehmer ließ" : " Teilnehmer ließen")
-                    .append(" sich gerade nicht prüfen (Discord lieferte die Rollen nicht); die Auslosung prüft erneut.");
-        }
-        return sb.toString();
-    }
-
     /** „A, B, C … und N weitere“ mit höchstens {@code max} Zeichen. */
     static String namensliste(List<String> ids, Guild guild, JDA jda, int max) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < ids.size(); i++) {
-            String name = anzeigename(guild, jda, ids.get(i));
-            String teil = (i > 0 ? ", " : "") + name;
-            if (sb.length() + teil.length() > max) {
-                sb.append(" … und ").append(ids.size() - i).append(" weitere");
-                return sb.toString();
-            }
-            sb.append(teil);
-        }
-        return sb.toString();
+        return aufzaehlen(ids.stream().map(id -> anzeigename(guild, jda, id)).toList(), max);
     }
 
     // ─── Anzeige-Helfer ─────────────────────────────────────────────
@@ -1287,6 +1211,10 @@ public class giveaway extends ListenerAdapter {
         if (!regeln.erlaubteRollen().isEmpty()) {
             sb.append("\nNur für: ").append(rollenErwaehnungen(regeln.erlaubteRollen(), 500));
         }
+        if (!regeln.erlaubteNutzer().isEmpty()) {
+            sb.append(regeln.erlaubteRollen().isEmpty() ? "\nNur für diese Nutzer: " : "\nAußerdem erlaubte Nutzer: ")
+                    .append(namensliste(new ArrayList<>(regeln.erlaubteNutzer()), guild, jda, 800));
+        }
         if (!regeln.gesperrteRollen().isEmpty()) {
             sb.append("\nGesperrte Rollen: ").append(rollenErwaehnungen(regeln.gesperrteRollen(), 500));
         }
@@ -1298,16 +1226,35 @@ public class giveaway extends ListenerAdapter {
 
     /** „&lt;@&amp;a&gt;, &lt;@&amp;b&gt; … und N weitere“ – in Embeds und ohne AllowedMentions pingt das nicht. */
     static String rollenErwaehnungen(java.util.Collection<String> ids, int max) {
+        return aufzaehlen(ids.stream().map(id -> "<@&" + id + ">").toList(), max);
+    }
+
+    /** Erlaubt-Liste fürs öffentliche Embed: Rollen und Nutzer als Erwähnung (Embeds pingen nicht). */
+    static String erlaubteErwaehnungen(Regeln regeln, int max) {
+        List<String> teile = new ArrayList<>();
+        regeln.erlaubteRollen().forEach(id -> teile.add("<@&" + id + ">"));
+        regeln.erlaubteNutzer().forEach(id -> teile.add("<@" + id + ">"));
+        return aufzaehlen(teile, max);
+    }
+
+    /** Erlaubt-Liste für Antworten: Rollen als Erwähnung, Nutzer mit Namen. */
+    static String erlaubteText(Regeln regeln, Guild guild, JDA jda, int max) {
+        List<String> teile = new ArrayList<>();
+        regeln.erlaubteRollen().forEach(id -> teile.add("<@&" + id + ">"));
+        regeln.erlaubteNutzer().forEach(id -> teile.add(anzeigename(guild, jda, id)));
+        return aufzaehlen(teile, max);
+    }
+
+    /** „a, b … und N weitere“, die Aufzählung selbst höchstens {@code max} Zeichen. */
+    static String aufzaehlen(List<String> teile, int max) {
         StringBuilder sb = new StringBuilder();
-        int i = 0;
-        for (String id : ids) {
-            String teil = (i > 0 ? ", " : "") + "<@&" + id + ">";
+        for (int i = 0; i < teile.size(); i++) {
+            String teil = (i > 0 ? ", " : "") + teile.get(i);
             if (sb.length() + teil.length() > max) {
-                sb.append(" … und ").append(ids.size() - i).append(" weitere");
+                sb.append(" … und ").append(teile.size() - i).append(" weitere");
                 return sb.toString();
             }
             sb.append(teil);
-            i++;
         }
         return sb.toString();
     }
@@ -1418,19 +1365,21 @@ public class giveaway extends ListenerAdapter {
                         new SubcommandData("removeparticipant", "Entfernt einen Teilnehmer manuell")
                                 .addOption(OptionType.INTEGER, "giveaway_id", "Die ID des Giveaways", true)
                                 .addOption(OptionType.STRING, "who", "Der Teilnehmer, der entfernt werden soll", true, true),
-                        new SubcommandData("block", "Sperrt einen Nutzer oder eine Rolle für ein laufendes Giveaway (nur für dich sichtbar)")
+                        new SubcommandData("block", "Sperrt Nutzer/Rollen für ein laufendes Giveaway (ohne Angabe: Auswahlmenü für mehrere)")
                                 .addOption(OptionType.INTEGER, "giveaway_id", "Die ID des Giveaways", true)
                                 .addOption(OptionType.USER, "nutzer", "Nutzer, der nicht teilnehmen darf", false)
                                 .addOption(OptionType.ROLE, "rolle", "Rolle, deren Mitglieder nicht teilnehmen dürfen", false),
                         new SubcommandData("unblock", "Hebt eine Sperre eines laufenden Giveaways auf")
                                 .addOption(OptionType.INTEGER, "giveaway_id", "Die ID des Giveaways", true)
                                 .addOption(OptionType.STRING, "eintrag", "Die Sperre, die aufgehoben werden soll", true, true),
-                        new SubcommandData("restrict", "Erlaubt die Teilnahme nur Mitgliedern einer Rolle (mehrfach = eine davon)")
+                        new SubcommandData("restrict", "Teilnahme nur für bestimmte Rollen/Nutzer (ohne Angabe: Auswahlmenü für mehrere)")
                                 .addOption(OptionType.INTEGER, "giveaway_id", "Die ID des Giveaways", true)
-                                .addOption(OptionType.ROLE, "rolle", "Rolle, die teilnehmen darf", true),
-                        new SubcommandData("unrestrict", "Hebt die Rollenbeschränkung auf (ohne Rolle: ganz)")
+                                .addOption(OptionType.ROLE, "rolle", "Rolle, die teilnehmen darf (mehrere: weglassen, dann kommt ein Menü)", false)
+                                .addOption(OptionType.USER, "nutzer", "Nutzer, der unabhängig von Rollen teilnehmen darf", false),
+                        new SubcommandData("unrestrict", "Hebt die Beschränkung auf (ohne Angabe: ganz) und holt Entfernte zurück")
                                 .addOption(OptionType.INTEGER, "giveaway_id", "Die ID des Giveaways", true)
-                                .addOption(OptionType.ROLE, "rolle", "Nur diese Rolle von der Erlaubt-Liste nehmen", false));
+                                .addOption(OptionType.ROLE, "rolle", "Nur diese Rolle von der Erlaubt-Liste nehmen", false)
+                                .addOption(OptionType.USER, "nutzer", "Nur diesen Nutzer von der Erlaubt-Liste nehmen", false));
     }
 
     // ─── Button Interaction Handler ──────────────────────────────────
@@ -1446,6 +1395,16 @@ public class giveaway extends ListenerAdapter {
             handleEndRollButton(event);
         } else if (id.startsWith("giveaway_endclose_")) {
             handleEndCloseButton(event);
+        } else if (id.startsWith(GiveawayAuswahl.JA) || id.startsWith(GiveawayAuswahl.NEIN)) {
+            GiveawayAuswahl.knopf(event);
+        }
+    }
+
+    /** Auswahlmenü von {@code /giveaway restrict} und {@code block} ohne Angabe. */
+    @Override
+    public void onEntitySelectInteraction(@javax.annotation.Nonnull EntitySelectInteractionEvent event) {
+        if (event.getComponentId().startsWith(GiveawayAuswahl.MENUE)) {
+            GiveawayAuswahl.gewaehlt(event);
         }
     }
 
@@ -1651,11 +1610,11 @@ public class giveaway extends ListenerAdapter {
         eb.addField("Host", "<@" + giveaway.getHostDiscordId() + ">", true);
         eb.addField("Gewinner", String.valueOf(giveaway.getWinnerCount()), true);
         eb.addField("Teilnehmer", String.valueOf(giveaway.getEntryCount()), true);
-        // Die Erlaubt-Liste ist öffentlich (wer mitmachen darf, soll es sehen); Rollen in einem
-        // Embed pingen nicht. Sperren stehen hier bewusst NIE.
+        // Die Erlaubt-Liste ist öffentlich (wer mitmachen darf, soll es sehen); Erwähnungen in
+        // einem Embed pingen nicht. Sperren stehen hier bewusst NIE.
         Regeln regeln = GiveawayRegel.laden(giveaway.getId());
-        if (regeln != null && !regeln.erlaubteRollen().isEmpty()) {
-            eb.addField("Teilnahme nur für", rollenErwaehnungen(regeln.erlaubteRollen(), 1000), false);
+        if (regeln != null && regeln.beschraenkt()) {
+            eb.addField("Teilnahme nur für", erlaubteErwaehnungen(regeln, 1000), false);
         }
         eb.setFooter("Giveaway-ID: " + giveaway.getId());
 
@@ -1677,7 +1636,7 @@ public class giveaway extends ListenerAdapter {
         return eb;
     }
 
-    private static void editGiveawayMessage(Giveaway giveaway, JDA jda, List<String> winnerIds) {
+    static void editGiveawayMessage(Giveaway giveaway, JDA jda, List<String> winnerIds) {
         editGiveawayMessage(giveaway, jda, winnerIds, null);
     }
 

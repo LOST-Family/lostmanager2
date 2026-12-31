@@ -60,7 +60,9 @@ class GiveawayBefehlTest {
 		assertOption(b, "block", "rolle", OptionType.ROLE, false);
 		assertOption(b, "unblock", "eintrag", OptionType.STRING, true);
 		assertTrue(finde(b, "unblock", "eintrag").isAutoComplete());
-		assertOption(b, "restrict", "rolle", OptionType.ROLE, true);
+		assertOption(b, "restrict", "rolle", OptionType.ROLE, false);
+		assertOption(b, "restrict", "nutzer", OptionType.USER, false);
+		assertOption(b, "unrestrict", "nutzer", OptionType.USER, false);
 		assertOption(b, "unrestrict", "rolle", OptionType.ROLE, false);
 	}
 
@@ -105,8 +107,38 @@ class GiveawayBefehlTest {
 		assertEquals(1, zaehle(q, "GiveawayEntry.addEntry("), "nur in beitreten()");
 		// ausgewertet wird nur über GiveawayTeilnahme: beitreten (vor/nach dem Eintrag), Ziehung (Nachladen)
 		assertEquals(3, zaehle(q, "GiveawayTeilnahme.pruefe("));
-		assertEquals(2, zaehle(q, "GiveawayTeilnahme.pruefeAlle("), "Ziehung + Aufräumen nach block/restrict");
-		assertFalse(q.contains("erlaubteRollen().contains("), "Erlaubnis wird nur in GiveawayTeilnahme ausgewertet");
+		assertEquals(1, zaehle(q, "GiveawayTeilnahme.pruefeAlle("), "Ziehung");
+		String a = Files.readString(Path.of("src/main/java/lostmanager/commands/discord/util/GiveawayAuswahl.java"));
+		assertEquals(1, zaehle(a, "GiveawayTeilnahme.pruefeAlle("), "Vorschau, Aufräumen, Zurückholen: alle über pruefen()");
+		assertEquals(0, zaehle(a, "GiveawayTeilnahme.pruefe("));
+		for (String quelle : List.of(q, a)) {
+			assertFalse(quelle.contains("erlaubteRollen().contains(") || quelle.contains("erlaubteNutzer().contains("),
+					"Erlaubnis wird nur in GiveawayTeilnahme ausgewertet");
+		}
+	}
+
+	@Test
+	void menueHaeltDiscordGrenzen() {
+		for (GiveawayAuswahl.Modus m : GiveawayAuswahl.Modus.values()) {
+			var menue = (net.dv8tion.jda.api.interactions.components.selections.EntitySelectMenu) GiveawayAuswahl
+					.menue(Long.MAX_VALUE, m, "99999999999999999999").getComponents().get(0);
+			assertTrue(menue.getId().length() <= 100, menue.getId());
+			assertEquals(1, menue.getMinValues());
+			assertEquals(25, menue.getMaxValues());
+			assertEquals(2, menue.getEntityTypes().size(), "Rollen und Nutzer in einem Menü");
+		}
+		assertTrue((GiveawayAuswahl.NEIN + java.util.UUID.randomUUID()).length() <= 100);
+	}
+
+	@Test
+	void embedFeldBleibtUnter1024() {
+		Set<String> ids = new java.util.LinkedHashSet<>();
+		for (int i = 0; i < 100; i++) {
+			ids.add(String.valueOf(9200000000000200000L + i));
+		}
+		String s = giveaway.erlaubteErwaehnungen(new Regeln(Set.of(), Set.of(), ids, ids), 1000);
+		assertTrue(s.length() <= 1024 && s.endsWith("weitere"), s.length() + "");
+		assertEquals("<@&1>, <@2>", giveaway.erlaubteErwaehnungen(new Regeln(Set.of("8"), Set.of("9"), Set.of("1"), Set.of("2")), 1000));
 	}
 
 	static int zaehle(String s, String teil) {
@@ -198,7 +230,7 @@ class GiveawayBefehlTest {
 		for (int i = 0; i < 40; i++) {
 			nutzer.add(String.valueOf(9200000000000300000L + i));
 		}
-		Regeln r = new Regeln(nutzer, Set.of("9200000000000400000"), Set.of());
+		Regeln r = new Regeln(nutzer, Set.of("9200000000000400000"), Set.of(), Set.of());
 		List<Command.Choice> c = giveaway.sperrVorschlaege(r, "", null, null);
 		assertEquals(25, c.size());
 		for (Command.Choice ch : c) {

@@ -25,7 +25,8 @@ import net.dv8tion.jda.api.requests.ErrorResponse;
  * alle {@link #pruefe} auf – wer eine Regel ändert, ändert sie hier, nicht in einem Befehl.
  *
  * Reihenfolge: Nutzersperre, dann (nur wenn Rollenregeln bestehen) Mitgliedschaft und Rollen;
- * eine Rollensperre schlägt jede Erlaubnis. Ohne Regeln wird nichts nachgeschlagen – alte
+ * eine Rollensperre schlägt jede Erlaubnis. Erlaubt ist, wer eine erlaubte Rolle hat ODER selbst
+ * als Nutzer auf der Erlaubt-Liste steht. Ohne Regeln wird nichts nachgeschlagen – alte
  * Giveaways verhalten sich genau wie vorher, auch wer den Server verlassen hat, bleibt im Topf.
  */
 public final class GiveawayTeilnahme {
@@ -38,7 +39,7 @@ public final class GiveawayTeilnahme {
 		ERLAUBT,
 		/** Nutzer selbst oder eine seiner Rollen ist gesperrt. */
 		GESPERRT,
-		/** Es gibt eine Erlaubt-Liste, und er hat keine der Rollen. */
+		/** Es gibt eine Erlaubt-Liste, und er steht weder mit einer Rolle noch als Nutzer darauf. */
 		NICHT_ERLAUBT,
 		/** Rollenregeln bestehen, er ist aber nicht (mehr) auf dem Server. */
 		KEIN_MITGLIED,
@@ -90,8 +91,12 @@ public final class GiveawayTeilnahme {
 		if (regeln.gesperrteNutzer().contains(discordId)) {
 			return Ergebnis.GESPERRT;
 		}
+		boolean alsNutzerErlaubt = regeln.erlaubteNutzer().contains(discordId);
+		if (alsNutzerErlaubt && regeln.gesperrteRollen().isEmpty()) {
+			return Ergebnis.ERLAUBT; // seine Rollen spielen keine Rolle
+		}
 		if (!regeln.brauchtRollen()) {
-			return Ergebnis.ERLAUBT;
+			return regeln.beschraenkt() ? Ergebnis.NICHT_ERLAUBT : Ergebnis.ERLAUBT;
 		}
 		NACHGESCHLAGEN.incrementAndGet();
 		Rollenstand stand = rollen.apply(discordId);
@@ -106,15 +111,15 @@ public final class GiveawayTeilnahme {
 				return Ergebnis.GESPERRT;
 			}
 		}
-		if (!regeln.erlaubteRollen().isEmpty()) {
-			for (String r : stand.rollen()) {
-				if (regeln.erlaubteRollen().contains(r)) {
-					return Ergebnis.ERLAUBT;
-				}
-			}
-			return Ergebnis.NICHT_ERLAUBT;
+		if (alsNutzerErlaubt || !regeln.beschraenkt()) {
+			return Ergebnis.ERLAUBT;
 		}
-		return Ergebnis.ERLAUBT;
+		for (String r : stand.rollen()) {
+			if (regeln.erlaubteRollen().contains(r)) {
+				return Ergebnis.ERLAUBT;
+			}
+		}
+		return Ergebnis.NICHT_ERLAUBT;
 	}
 
 	/** Prüft viele auf einmal, Reihenfolge bleibt erhalten. */

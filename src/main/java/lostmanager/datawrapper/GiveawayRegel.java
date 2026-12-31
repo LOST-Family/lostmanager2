@@ -4,6 +4,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -15,8 +16,8 @@ import lostmanager.dbutil.DBUtil;
 
 /**
  * Teilnahmeregeln eines Giveaways (Wunsch Keksi, 31.12.2026): Sperren für Nutzer und Rollen
- * ({@code /giveaway block}) und eine Erlaubt-Liste aus Rollen ({@code /giveaway restrict} bzw.
- * Option {@code rolle} bei {@code create}).
+ * ({@code /giveaway block}) und eine Erlaubt-Liste aus Rollen und Nutzern
+ * ({@code /giveaway restrict} bzw. Option {@code rolle} bei {@code create}).
  *
  * Eine Tabelle für beides, damit die Prüfung an einer Stelle alle Regeln auf einmal lädt.
  * Ein Giveaway ohne Zeilen hier verhält sich genau wie vor der Einführung – darauf beruht,
@@ -25,7 +26,8 @@ import lostmanager.dbutil.DBUtil;
 public final class GiveawayRegel {
 
 	public enum Art {
-		SPERRE_NUTZER("sperre_nutzer"), SPERRE_ROLLE("sperre_rolle"), ERLAUBT_ROLLE("erlaubt_rolle");
+		SPERRE_NUTZER("sperre_nutzer"), SPERRE_ROLLE("sperre_rolle"), ERLAUBT_ROLLE("erlaubt_rolle"),
+		ERLAUBT_NUTZER("erlaubt_nutzer");
 
 		public final String db;
 
@@ -43,19 +45,37 @@ public final class GiveawayRegel {
 		}
 	}
 
-	/** Nur ergänzend; läuft beim Start mit (Connection.addMissingColumns) und vor jedem Zugriff einmal. */
+	private static final String ART_CHECK = "CHECK (art IN ('sperre_nutzer', 'sperre_rolle', 'erlaubt_rolle', 'erlaubt_nutzer'))";
+
+	/** Wiederholbar; läuft beim Start mit (Connection.addMissingColumns) und vor jedem Zugriff einmal. */
 	public static final String[] MIGRATIONEN = {
 			"CREATE TABLE IF NOT EXISTS giveaway_regeln (giveaway_id BIGINT NOT NULL REFERENCES giveaways(id) ON DELETE CASCADE, "
-					+ "art TEXT NOT NULL CHECK (art IN ('sperre_nutzer', 'sperre_rolle', 'erlaubt_rolle')), "
+					+ "art TEXT NOT NULL " + ART_CHECK + ", "
 					+ "ziel_id VARCHAR(20) NOT NULL, angelegt_von VARCHAR(20), "
-					+ "angelegt_am TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (giveaway_id, art, ziel_id))", };
+					+ "angelegt_am TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (giveaway_id, art, ziel_id))",
+			// Tabellen vom 31.12.2026 früh kennen erlaubt_nutzer noch nicht. Erst im Katalog nachsehen:
+			// ALTER TABLE sperrt die Tabelle, das soll nicht bei jedem Start passieren. Ein DO-Block ist
+			// eine Transaktion – die Tabelle steht nie ohne CHECK da.
+			"DO $$ DECLARE c RECORD; BEGIN "
+					+ "IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'giveaway_regeln'::regclass "
+					+ "AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%erlaubt_nutzer%') THEN "
+					+ "PERFORM set_config('lock_timeout', '5s', true); "
+					+ "FOR c IN SELECT conname FROM pg_constraint WHERE conrelid = 'giveaway_regeln'::regclass "
+					+ "AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%sperre_nutzer%' LOOP "
+					+ "EXECUTE format('ALTER TABLE giveaway_regeln DROP CONSTRAINT %I', c.conname); END LOOP; "
+					+ "ALTER TABLE giveaway_regeln ADD CONSTRAINT giveaway_regeln_art_check " + ART_CHECK + "; "
+					+ "END IF; END $$",
+			// Durch Regeln entfernte Teilnehmer (nicht die von Hand entfernten), siehe GiveawayEntry
+			"CREATE TABLE IF NOT EXISTS giveaway_entfernt (giveaway_id BIGINT NOT NULL REFERENCES giveaways(id) ON DELETE CASCADE, "
+					+ "discord_id VARCHAR(20) NOT NULL, entered_at TIMESTAMPTZ, "
+					+ "entfernt_am TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (giveaway_id, discord_id))", };
 
 	private static final AtomicBoolean SCHEMA = new AtomicBoolean();
 
 	private GiveawayRegel() {
 	}
 
-	/** Legt die Tabelle an, falls nötig. Schlägt es fehl, wird beim nächsten Zugriff erneut versucht. */
+	/** Legt die Tabellen an bzw. zieht sie nach, falls nötig. Schlägt es fehl, wird beim nächsten Zugriff erneut versucht. */
 	public static void sicherstellen() {
 		if (SCHEMA.get()) {
 			return;
@@ -71,18 +91,46 @@ public final class GiveawayRegel {
 		}
 	}
 
-	/** Alle Regeln eines Giveaways auf einmal. */
-	public record Regeln(Set<String> gesperrteNutzer, Set<String> gesperrteRollen, Set<String> erlaubteRollen) {
+	/** Eine Regel: Art und Nutzer- bzw. Rollen-ID. */
+	public record Eintrag(Art art, String zielId) {
+	}
 
-		public static final Regeln KEINE = new Regeln(Set.of(), Set.of(), Set.of());
+	/** Alle Regeln eines Giveaways auf einmal. */
+	public record Regeln(Set<String> gesperrteNutzer, Set<String> gesperrteRollen, Set<String> erlaubteRollen,
+			Set<String> erlaubteNutzer) {
+
+		public static final Regeln KEINE = new Regeln(Set.of(), Set.of(), Set.of(), Set.of());
 
 		public boolean leer() {
-			return gesperrteNutzer.isEmpty() && gesperrteRollen.isEmpty() && erlaubteRollen.isEmpty();
+			return gesperrteNutzer.isEmpty() && gesperrteRollen.isEmpty() && !beschraenkt();
+		}
+
+		/** Ob es eine Erlaubt-Liste gibt – dann darf nur, wer als Rolle oder Nutzer darauf steht. */
+		public boolean beschraenkt() {
+			return !erlaubteRollen.isEmpty() || !erlaubteNutzer.isEmpty();
 		}
 
 		/** Ob für die Prüfung die Rollen (und damit die Mitgliedschaft) gebraucht werden. */
 		public boolean brauchtRollen() {
 			return !gesperrteRollen.isEmpty() || !erlaubteRollen.isEmpty();
+		}
+
+		/** Diese Regeln samt weiterer Einträge – für die Vorschau, ohne etwas zu speichern. */
+		public Regeln mit(Collection<Eintrag> neu) {
+			Set<String> sn = new LinkedHashSet<>(gesperrteNutzer);
+			Set<String> sr = new LinkedHashSet<>(gesperrteRollen);
+			Set<String> er = new LinkedHashSet<>(erlaubteRollen);
+			Set<String> en = new LinkedHashSet<>(erlaubteNutzer);
+			for (Eintrag e : neu) {
+				(switch (e.art()) {
+				case SPERRE_NUTZER -> sn;
+				case SPERRE_ROLLE -> sr;
+				case ERLAUBT_ROLLE -> er;
+				case ERLAUBT_NUTZER -> en;
+				}).add(e.zielId());
+			}
+			return new Regeln(Collections.unmodifiableSet(sn), Collections.unmodifiableSet(sr),
+					Collections.unmodifiableSet(er), Collections.unmodifiableSet(en));
 		}
 	}
 
@@ -92,9 +140,7 @@ public final class GiveawayRegel {
 	 */
 	public static Regeln laden(long giveawayId) {
 		sicherstellen();
-		Set<String> nutzer = new LinkedHashSet<>();
-		Set<String> sperrRollen = new LinkedHashSet<>();
-		Set<String> erlaubt = new LinkedHashSet<>();
+		List<Eintrag> eintraege = new ArrayList<>();
 		// Eigene Abfrage statt DBUtil.getArrayListFromSQL: die liefert bei einem Fehler still eine
 		// leere Liste – und „keine Regeln“ hieße hier, eine Sperre würde übergangen.
 		try (PreparedStatement ps = Connection.getConnection().prepareStatement(
@@ -103,14 +149,8 @@ public final class GiveawayRegel {
 			try (ResultSet rs = ps.executeQuery()) {
 				while (rs.next()) {
 					Art art = Art.ausDb(rs.getString(1));
-					String ziel = rs.getString(2);
-					if (art == null) {
-						continue;
-					}
-					switch (art) {
-					case SPERRE_NUTZER -> nutzer.add(ziel);
-					case SPERRE_ROLLE -> sperrRollen.add(ziel);
-					case ERLAUBT_ROLLE -> erlaubt.add(ziel);
+					if (art != null) {
+						eintraege.add(new Eintrag(art, rs.getString(2)));
 					}
 				}
 			}
@@ -124,11 +164,40 @@ public final class GiveawayRegel {
 			System.err.println("Giveaway-Regeln für " + giveawayId + " nicht ladbar: " + e.getMessage());
 			return null;
 		}
-		if (nutzer.isEmpty() && sperrRollen.isEmpty() && erlaubt.isEmpty()) {
-			return Regeln.KEINE;
+		return eintraege.isEmpty() ? Regeln.KEINE : Regeln.KEINE.mit(eintraege);
+	}
+
+	/**
+	 * Trägt mehrere Regeln in einem Zug ein (alle oder keine) – nur bei einem laufenden Giveaway.
+	 *
+	 * @return die neu eingetragenen (leer = gab es alle schon oder das Giveaway ist beendet);
+	 *         {@code null} = Fehler, nichts gespeichert
+	 */
+	public static Set<Eintrag> hinzufuegenAlle(long giveawayId, Collection<Eintrag> eintraege, String vonDiscordId) {
+		sicherstellen();
+		Set<Eintrag> neu = new LinkedHashSet<>();
+		try {
+			java.sql.Connection c = Connection.getConnection();
+			try (PreparedStatement ps = c.prepareStatement(
+					"INSERT INTO giveaway_regeln (giveaway_id, art, ziel_id, angelegt_von) "
+							+ "SELECT g.id, x.art, x.ziel, ? FROM giveaways g, unnest(?::text[], ?::text[]) AS x(art, ziel) "
+							+ "WHERE g.id = ? AND g.is_ended IS NOT TRUE "
+							+ "ON CONFLICT (giveaway_id, art, ziel_id) DO NOTHING RETURNING art, ziel_id")) {
+				ps.setString(1, vonDiscordId);
+				ps.setArray(2, c.createArrayOf("text", eintraege.stream().map(e -> e.art().db).toArray()));
+				ps.setArray(3, c.createArrayOf("text", eintraege.stream().map(Eintrag::zielId).toArray()));
+				ps.setLong(4, giveawayId);
+				try (ResultSet rs = ps.executeQuery()) {
+					while (rs.next()) {
+						neu.add(new Eintrag(Art.ausDb(rs.getString(1)), rs.getString(2)));
+					}
+				}
+			}
+		} catch (SQLException e) {
+			System.err.println("Giveaway-Regeln für " + giveawayId + " nicht speicherbar: " + e.getMessage());
+			return null;
 		}
-		return new Regeln(Collections.unmodifiableSet(nutzer), Collections.unmodifiableSet(sperrRollen),
-				Collections.unmodifiableSet(erlaubt));
+		return neu;
 	}
 
 	/**
@@ -164,26 +233,17 @@ public final class GiveawayRegel {
 	}
 
 	/**
-	 * Entfernt alle Regeln einer Art.
+	 * Hebt die ganze Erlaubt-Liste auf (Rollen und Nutzer in einem Zug).
 	 *
 	 * @return Anzahl entfernter Zeilen, -1 = Fehler
 	 */
-	public static int alleEntfernen(long giveawayId, Art art) {
+	public static int erlaubtListeEntfernen(long giveawayId) {
 		sicherstellen();
-		var r = DBUtil.executeUpdate("DELETE FROM giveaway_regeln WHERE giveaway_id = ? AND art = ?", giveawayId,
-				art.db);
+		var r = DBUtil.executeUpdate("DELETE FROM giveaway_regeln WHERE giveaway_id = ? AND art IN (?, ?)", giveawayId,
+				Art.ERLAUBT_ROLLE.db, Art.ERLAUBT_NUTZER.db);
 		if (r == null || r.getSecond() == null) {
 			return -1;
 		}
 		return r.getSecond();
-	}
-
-	/** Alle Ziel-IDs einer Art, in Eintragsreihenfolge. */
-	public static List<String> ziele(Regeln regeln, Art art) {
-		return new ArrayList<>(switch (art) {
-		case SPERRE_NUTZER -> regeln.gesperrteNutzer();
-		case SPERRE_ROLLE -> regeln.gesperrteRollen();
-		case ERLAUBT_ROLLE -> regeln.erlaubteRollen();
-		});
 	}
 }

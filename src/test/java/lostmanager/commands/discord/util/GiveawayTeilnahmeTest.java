@@ -41,7 +41,40 @@ class GiveawayTeilnahmeTest {
 	}
 
 	static Regeln regeln(Set<String> nutzer, Set<String> sperrRollen, Set<String> erlaubt) {
-		return new Regeln(nutzer, sperrRollen, erlaubt);
+		return new Regeln(nutzer, sperrRollen, erlaubt, Set.of());
+	}
+
+	@Test
+	void erlaubterNutzerOhneRolleUndOhneAbfrage() {
+		AtomicInteger z = new AtomicInteger();
+		Regeln r = new Regeln(Set.of(), Set.of(), Set.of(R_ERLAUBT), Set.of(U));
+		assertEquals(Ergebnis.ERLAUBT, GiveawayTeilnahme.pruefe(r, U, zaehlend(z, Rollenstand.unbekannt())));
+		assertEquals(0, z.get(), "ohne Rollensperre braucht er keine Rollen-Abfrage");
+		String anderer = "9200000000000000012";
+		assertEquals(Ergebnis.ERLAUBT, GiveawayTeilnahme.pruefe(r, anderer, id -> Rollenstand.mitglied(Set.of(R_ERLAUBT))),
+				"Rolle ODER Nutzer");
+		assertEquals(Ergebnis.NICHT_ERLAUBT, GiveawayTeilnahme.pruefe(r, anderer, id -> Rollenstand.mitglied(Set.of())));
+	}
+
+	@Test
+	void nurErlaubteNutzerFragtNieRollenAb() {
+		AtomicInteger z = new AtomicInteger();
+		Regeln r = new Regeln(Set.of(), Set.of(), Set.of(), Set.of(U));
+		assertFalse(r.leer());
+		assertEquals(Ergebnis.ERLAUBT, GiveawayTeilnahme.pruefe(r, U, zaehlend(z, Rollenstand.unbekannt())));
+		assertEquals(Ergebnis.NICHT_ERLAUBT, GiveawayTeilnahme.pruefe(r, "9200000000000000012", zaehlend(z, Rollenstand.unbekannt())));
+		assertEquals(0, z.get());
+	}
+
+	@Test
+	void sperreSchlaegtErlaubtenNutzer() {
+		Regeln nutzer = new Regeln(Set.of(U), Set.of(), Set.of(), Set.of(U));
+		assertEquals(Ergebnis.GESPERRT, GiveawayTeilnahme.pruefe(nutzer, U, id -> Rollenstand.mitglied(Set.of())));
+		Regeln rolle = new Regeln(Set.of(), Set.of(R_GESPERRT), Set.of(), Set.of(U));
+		assertEquals(Ergebnis.GESPERRT, GiveawayTeilnahme.pruefe(rolle, U, id -> Rollenstand.mitglied(Set.of(R_GESPERRT))));
+		assertEquals(Ergebnis.ERLAUBT, GiveawayTeilnahme.pruefe(rolle, U, id -> Rollenstand.mitglied(Set.of(R_ANDERE))));
+		assertEquals(Ergebnis.UNBEKANNT, GiveawayTeilnahme.pruefe(rolle, U, id -> Rollenstand.unbekannt()),
+				"mit Rollensperre müssen die Rollen bekannt sein");
 	}
 
 	@Test
