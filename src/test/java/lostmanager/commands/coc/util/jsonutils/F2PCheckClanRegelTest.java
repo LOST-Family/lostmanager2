@@ -173,4 +173,33 @@ class F2PCheckClanRegelTest {
 	void clanRegelnStehenNichtInConditions() {
 		assertFalse(datei().get("Conditions").toString().contains("NurClans"));
 	}
+
+	/** Dekos/Hindernisse 2012–2026 gelten nur im neuen F2P-Clan (Wunsch Keksi, 31.12.2026). */
+	@Test
+	void altesDekoNurImNeuenClanVerboten() {
+		Clock uhr = uhr(Instant.parse("2027-01-05T12:00:00Z"));
+		for (String id : List.of("18000000", "8000140")) { // Mighty Statue 2012, 2026 Clashmas Tree
+			var daten = Map.of(id, 1);
+			var neu = F2PCheckAlgorithm.check(datei(), daten, "#2G2LV0UVG", uhr);
+			assertFalse(neu.isF2P(), id);
+			assertTrue(neu.getReason().contains("F2P Projekt Zusatz Regel"));
+			assertTrue(F2PCheckAlgorithm.check(datei(), daten, "#2LU2V2LPU", uhr).isF2P(), id);
+			assertTrue(F2PCheckAlgorithm.check(datei(), daten, null, uhr).isF2P(), id);
+		}
+		// 2027er Hindernis bleibt erlaubt
+		assertTrue(F2PCheckAlgorithm.check(datei(), Map.of("8000141", 1), "#2G2LV0UVG", uhr).isF2P());
+	}
+
+	/** Wer alles besitzt: Jede Begründung muss in eine Discord-Einbettung passen. */
+	@Test
+	void begruendungenPassenInEineEinbettung() {
+		Map<String, Integer> alles = new HashMap<>();
+		for (Object g : datei().getJSONArray("ClanConditions"))
+			for (Object c : ((JSONObject) g).getJSONObject("Cases").getJSONArray("CasesStrict"))
+				alles.put(((JSONObject) c).getJSONObject("IfMoreThan").getJSONArray("elements").getJSONObject(0)
+						.getString("id"), 99);
+		var r = F2PCheckAlgorithm.check(datei(), alles, "#2G2LV0UVG", uhr(Instant.parse("2027-01-05T12:00:00Z")));
+		for (String grund : r.getReasons())
+			assertTrue(grund.length() < 3700, grund.length() + " Zeichen");
+	}
 }
