@@ -217,6 +217,15 @@ public class Giveaway {
         return true;
     }
 
+    /**
+     * Löscht ein gerade angelegtes Giveaway wieder (create, wenn die Rollenbeschränkung nicht
+     * speicherbar war – gepostet ist dann noch nichts). Einträge/Regeln per ON DELETE CASCADE.
+     */
+    public boolean loeschen() {
+        var result = DBUtil.executeUpdate("DELETE FROM giveaways WHERE id = ? AND message_id IS NULL", id);
+        return result != null && result.getSecond() != null && result.getSecond() > 0;
+    }
+
     public void setMessageId(String messageId) {
         this.messageId = messageId;
         DBUtil.executeUpdate("UPDATE giveaways SET message_id = ? WHERE id = ?", messageId, id);

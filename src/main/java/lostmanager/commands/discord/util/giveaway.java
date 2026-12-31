@@ -218,8 +218,13 @@ public class giveaway extends ListenerAdapter {
         return choices;
     }
 
+    /** Kürzt auf {@code max} Zeichen; wenn möglich an einer Wortgrenze, damit keine Erwähnung zerbricht. */
     static String kuerzen(String s, int max) {
-        return s.length() <= max ? s : s.substring(0, max - 1) + "…";
+        if (s.length() <= max) return s;
+        int schnitt = max - 1;
+        int grenze = Math.max(s.lastIndexOf(' ', schnitt), s.lastIndexOf('\n', schnitt));
+        if (grenze > max - 60) schnitt = grenze;
+        return s.substring(0, schnitt) + "…";
     }
 
     // ─── Duration Parsing ────────────────────────────────────────────
@@ -332,8 +337,9 @@ public class giveaway extends ListenerAdapter {
 
         if (nurFuer != null && GiveawayRegel.hinzufuegen(giveaway.getId(), GiveawayRegel.Art.ERLAUBT_ROLLE,
                 nurFuer.getId(), event.getUser().getId()) < 0) {
-            // Ohne die Beschränkung darf es nicht starten – sonst könnte jeder mitmachen.
-            giveaway.end(null);
+            // Ohne die Beschränkung darf es nicht starten – sonst könnte jeder mitmachen. Es wurde
+            // noch nichts gepostet: die Zeile wieder weg (bleibt sie stehen, geht sie beendet zu).
+            if (!giveaway.loeschen()) giveaway.end(null);
             System.err.println("Giveaway " + giveaway.getId() + ": Rollenbeschränkung nicht speicherbar, nicht gestartet.");
             event.reply("❌ Die Rollenbeschränkung ließ sich nicht speichern – das Giveaway wurde nicht gestartet. Bitte erneut versuchen.")
                     .setEphemeral(true).queue();
@@ -506,9 +512,24 @@ public class giveaway extends ListenerAdapter {
             return;
         }
 
-        // Ab hier ggf. Rollen-Abfragen bei Discord (Teilnahmeregeln): erst aufschieben.
+        // Ab hier ggf. Rollen-Abfragen bei Discord (Teilnahmeregeln): erst aufschieben und
+        // außerhalb des JDA-Ereignis-Threads weiter.
         event.deferReply(true).queue();
+        final Giveaway gw = giveaway;
+        langsam.execute(() -> {
+            try {
+                rerollAusfuehren(event, gw, entries);
+            } catch (RuntimeException e) {
+                System.err.println("Giveaway " + gw.getId() + ": reroll fehlgeschlagen: " + e.getMessage());
+                antworten(event, "❌ Beim Neu-Auslosen ist ein Fehler aufgetreten.");
+            }
+        });
+    }
 
+    /** Wo Langsames läuft (Rollen-Abfragen bei Discord); Tests setzen es auf „sofort“. */
+    static java.util.concurrent.Executor langsam = r -> Bot.schedulertasks.execute(r);
+
+    private void rerollAusfuehren(SlashCommandInteractionEvent event, Giveaway giveaway, List<String> entries) {
         Auswahl auswahl = berechtigteFuerZiehung(giveaway, entries, event.getJDA());
         if (auswahl.fehler() != null) {
             antworten(event, "❌ Nicht neu ausgelost: " + auswahl.fehler() + " Bitte gleich noch einmal versuchen.");
@@ -885,24 +906,31 @@ public class giveaway extends ListenerAdapter {
 
         StringBuilder sb = new StringBuilder();
         String von = event.getUser().getId();
+        boolean etwasGilt = false; // neu oder schon vorhanden – dann wird aufgeräumt
         if (nutzerOpt != null) {
             String id = nutzerOpt.getAsUser().getId();
             String name = anzeigename(guild, jda, id);
             int r = GiveawayRegel.hinzufuegen(giveaway.getId(), GiveawayRegel.Art.SPERRE_NUTZER, id, von);
             if (r < 0) {
-                antworten(event, "❌ Fehler beim Speichern der Sperre. Bitte erneut versuchen.");
-                return;
+                sb.append("❌ Fehler beim Speichern der Sperre für ").append(name).append(". Bitte erneut versuchen.\n");
+            } else {
+                etwasGilt = true;
+                sb.append(r == 1 ? "✅ Gesperrt: " + name : "ℹ️ " + name + " war schon gesperrt.").append("\n");
             }
-            sb.append(r == 1 ? "✅ Gesperrt: " + name : "ℹ️ " + name + " war schon gesperrt.").append("\n");
         }
         if (rolle != null) {
             int r = GiveawayRegel.hinzufuegen(giveaway.getId(), GiveawayRegel.Art.SPERRE_ROLLE, rolle.getId(), von);
             if (r < 0) {
-                antworten(event, sb + "❌ Fehler beim Speichern der Rollensperre. Bitte erneut versuchen.");
-                return;
+                sb.append("❌ Fehler beim Speichern der Rollensperre. Bitte erneut versuchen.\n");
+            } else {
+                etwasGilt = true;
+                sb.append(r == 1 ? "✅ Gesperrt: alle mit <@&" + rolle.getId() + ">"
+                        : "ℹ️ <@&" + rolle.getId() + "> war schon gesperrt.").append("\n");
             }
-            sb.append(r == 1 ? "✅ Gesperrt: alle mit <@&" + rolle.getId() + ">"
-                    : "ℹ️ <@&" + rolle.getId() + "> war schon gesperrt.").append("\n");
+        }
+        if (!etwasGilt) {
+            antworten(event, sb.toString().trim());
+            return;
         }
 
         Bericht bericht = aufraeumen(giveaway, jda);
@@ -1001,7 +1029,7 @@ public class giveaway extends ListenerAdapter {
         if (regeln != null) {
             if (mehrere) {
                 sb.append("\nTeilnehmen dürfen jetzt alle mit einer dieser Rollen: ")
-                        .append(rollenErwaehnungen(regeln.erlaubteRollen(), 800));
+                        .append(rollenErwaehnungen(regeln.erlaubteRollen(), 400));
             }
             if (regeln.gesperrteRollen().contains(rolle.getId())) {
                 sb.append("\n⚠️ Diese Rolle ist zugleich gesperrt – die Sperre geht vor.");
@@ -1481,9 +1509,19 @@ public class giveaway extends ListenerAdapter {
 
         event.deferEdit().queue();
 
-        rollAndEndGiveaway(giveawayId, event.getJDA());
-
-        event.getHook().editOriginal("✅ Giveaway wurde ausgelost und beendet.").setComponents().setEmbeds().queue();
+        // Mit Rollenregeln fragt die Ziehung ggf. Discord (bis zu einigen Sekunden je Mitglied) –
+        // nicht im Ereignis-Thread von JDA, sonst steht jede andere Interaktion so lange still.
+        JDA jda = event.getJDA();
+        langsam.execute(() -> {
+            String ergebnis;
+            try {
+                ergebnis = rollAndEndGiveaway(giveawayId, jda);
+            } catch (RuntimeException e) {
+                System.err.println("Giveaway " + giveawayId + ": Auslosen per Knopf fehlgeschlagen: " + e.getMessage());
+                ergebnis = "❌ Beim Auslosen ist ein Fehler aufgetreten.";
+            }
+            event.getHook().editOriginal(ergebnis).setComponents().setEmbeds().setAllowedMentions(KEINE_PINGS).queue();
+        });
     }
 
     private void handleEndCloseButton(ButtonInteractionEvent event) {
@@ -1527,9 +1565,12 @@ public class giveaway extends ListenerAdapter {
      * Roll winners for a giveaway and end it. Edits the embed and pings winners.
      * This is called both from the manual "end" button and from the periodic check.
      */
-    public static void rollAndEndGiveaway(long giveawayId, JDA jda) {
+    /**
+     * @return Text für den, der per Knopf ausgelost hat (der Timer ignoriert ihn)
+     */
+    public static String rollAndEndGiveaway(long giveawayId, JDA jda) {
         Giveaway giveaway = Giveaway.getById(giveawayId);
-        if (giveaway == null || giveaway.isEnded()) return;
+        if (giveaway == null || giveaway.isEnded()) return "ℹ️ Das Giveaway war schon beendet – nichts ausgelost.";
 
         // Die Zeile beanspruchen, **bevor** gezogen wird. Das isEnded() oben ist
         // nur die billige Vorabsage; verlassen darf man sich allein auf das
@@ -1539,7 +1580,7 @@ public class giveaway extends ListenerAdapter {
         // Gewinner angepingt.
         if (!giveaway.claimEnding()) {
             System.out.println("Giveaway " + giveawayId + " wurde bereits beendet, dieser Lauf zieht nicht.");
-            return;
+            return "ℹ️ Das Giveaway war schon beendet – nichts ausgelost.";
         }
 
         List<String> entries = new ArrayList<>(giveaway.getEntryDiscordIds());
@@ -1547,7 +1588,7 @@ public class giveaway extends ListenerAdapter {
         if (entries.isEmpty()) {
             // No participants — close without winners
             editGiveawayMessage(giveaway, jda, null);
-            return;
+            return "✅ Giveaway beendet – es gab keine Teilnehmer.";
         }
 
         // Teilnahmeregeln: dieselbe Prüfstelle wie Knopf, addparticipant und reroll. Ohne Regeln
@@ -1557,11 +1598,10 @@ public class giveaway extends ListenerAdapter {
             // Nicht still ziehen: lieber gar nicht als unter Ungeprüften. Beendet bleibt es,
             // damit der Timer nicht erneut zuschlägt; nachgeholt wird mit /giveaway reroll.
             System.err.println("Giveaway " + giveawayId + " nicht ausgelost: " + auswahl.fehler());
-            editGiveawayMessage(giveaway, jda, null, "⚠️ Nicht ausgelost: " + auswahl.fehler()
-                    + " Der Host lost mit `/giveaway reroll` nach.");
+            editGiveawayMessage(giveaway, jda, null, "⚠️ Nicht ausgelost: " + auswahl.fehler() + " " + NACHHOLEN);
             kanalHinweis(giveaway, jda, "⚠️ Das Giveaway **" + giveaway.getPrize() + "** konnte nicht ausgelost werden: "
-                    + auswahl.fehler() + " Der Host lost mit `/giveaway reroll` nach.");
-            return;
+                    + auswahl.fehler() + " " + NACHHOLEN);
+            return "⚠️ Beendet, aber NICHT ausgelost: " + auswahl.fehler() + " " + NACHHOLEN;
         }
         List<String> pool = new ArrayList<>(auswahl.berechtigte());
         if (pool.isEmpty()) {
@@ -1569,7 +1609,8 @@ public class giveaway extends ListenerAdapter {
                     + " Teilnehmer erfüllt die Teilnahmeregeln, geschlossen ohne Gewinner.");
             editGiveawayMessage(giveaway, jda, null,
                     "Geschlossen, keine Gewinner: kein Teilnehmer erfüllt die Teilnahmeregeln.");
-            return;
+            return "✅ Giveaway beendet – keiner der " + entries.size()
+                    + " Teilnehmer erfüllt die Teilnahmeregeln, also keine Gewinner.";
         }
 
         // Shuffle and pick winners
@@ -1584,7 +1625,13 @@ public class giveaway extends ListenerAdapter {
 
         // Ping winners in the channel
         pingWinners(giveaway, jda, winnerIds);
+        int raus = auswahl.ausgeschlossen().size();
+        return "✅ Giveaway wurde ausgelost und beendet." + (raus == 0 ? ""
+                : " (" + raus + " Teilnehmer erfüllten die Teilnahmeregeln nicht und waren nicht im Topf.)");
     }
+
+    /** Wer nachlosen kann – reroll dürfen Admins und die Giveaway-Rolle, nicht jeder Host. */
+    static final String NACHHOLEN = "Nachholen mit `/giveaway reroll` (Admins/Giveaway-Rolle).";
 
     // ─── Embed Builders ──────────────────────────────────────────────
 

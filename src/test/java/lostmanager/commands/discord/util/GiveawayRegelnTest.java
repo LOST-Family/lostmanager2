@@ -94,6 +94,7 @@ class GiveawayRegelnTest {
 		DBUtil.executeUpdate("INSERT INTO users (discord_id, is_admin) VALUES (?, true) ON CONFLICT (discord_id) DO UPDATE SET is_admin = true", ADMIN);
 		GiveawayTeilnahme.abfrageSekunden = 2;
 		giveaway.ziehungPauseMs = 0;
+		giveaway.langsam = Runnable::run; // sonst im Bot.schedulertasks-Thread – Antworten kämen nach dem assert
 
 		for (String r : new String[] { R_VIP, R_BANN, GUILD_ID }) {
 			Role role = mock(Role.class);
@@ -173,6 +174,7 @@ class GiveawayRegelnTest {
 		}
 		GiveawayTeilnahme.abfrageSekunden = 10;
 		giveaway.ziehungPauseMs = 3000;
+		giveaway.langsam = r -> Bot.schedulertasks.execute(r);
 	}
 
 	@AfterAll
@@ -508,6 +510,60 @@ class GiveawayRegelnTest {
 		Antwort a = befehl("reroll", ADMIN, "giveaway_id", g.getId());
 		assertTrue(a.text.startsWith("❌ Nicht neu ausgelost"), a.text);
 		assertEquals(A, Giveaway.getById(g.getId()).getWinners());
+	}
+
+	/** Knopf „Jetzt auslosen“ (nach /giveaway end): sagt, was wirklich passiert ist. */
+	String auslosenKnopf(Giveaway g, String userId) {
+		ButtonInteractionEvent ev = mock(ButtonInteractionEvent.class);
+		when(ev.getComponentId()).thenReturn("giveaway_endroll_" + g.getId());
+		User u = mock(User.class);
+		when(u.getId()).thenReturn(userId);
+		when(ev.getUser()).thenReturn(u);
+		when(ev.getMember()).thenReturn(mitglieder.get(userId));
+		when(ev.getJDA()).thenReturn(jda);
+		when(ev.deferEdit()).thenReturn(mock(net.dv8tion.jda.api.requests.restaction.interactions.MessageEditCallbackAction.class));
+		String[] text = new String[1];
+		InteractionHook hook = mock(InteractionHook.class);
+		when(hook.editOriginal(anyString())).thenAnswer(i -> {
+			text[0] = i.getArgument(0);
+			return mock(WebhookMessageEditAction.class, Answers.RETURNS_SELF);
+		});
+		when(ev.getHook()).thenReturn(hook);
+		new giveaway().onButtonInteraction(ev);
+		return text[0];
+	}
+
+	@Test
+	void auslosenKnopfMeldetNichtAusgelost() {
+		Giveaway g = neu(1);
+		eintragen(g, A, KAPUTT);
+		GiveawayRegel.hinzufuegen(g.getId(), Art.ERLAUBT_ROLLE, R_VIP, HOST);
+		String t = auslosenKnopf(g, ADMIN);
+		assertTrue(t.startsWith("⚠️ Beendet, aber NICHT ausgelost"), t);
+		assertTrue(t.contains("Admins/Giveaway-Rolle"), t);
+
+		Giveaway leer = neu(1);
+		eintragen(leer, B);
+		GiveawayRegel.hinzufuegen(leer.getId(), Art.ERLAUBT_ROLLE, R_VIP, HOST);
+		assertTrue(auslosenKnopf(leer, ADMIN).contains("keiner der 1 Teilnehmer"));
+
+		Giveaway gut = neu(1);
+		eintragen(gut, A, B);
+		GiveawayRegel.hinzufuegen(gut.getId(), Art.ERLAUBT_ROLLE, R_VIP, HOST);
+		String ok = auslosenKnopf(gut, ADMIN);
+		assertTrue(ok.startsWith("✅ Giveaway wurde ausgelost") && ok.contains("1 Teilnehmer erfüllten"), ok);
+		assertTrue(auslosenKnopf(gut, ADMIN).contains("schon beendet"), "zweiter Klick");
+	}
+
+	/** Der echte Startpfad (Connection.addMissingColumns) legt die Tabelle an und verträgt Wiederholung. */
+	@Test
+	void startpfadLegtTabelleAn() throws Exception {
+		var m = lostmanager.dbutil.Connection.class.getDeclaredMethod("addMissingColumns");
+		m.setAccessible(true);
+		m.invoke(null);
+		m.invoke(null);
+		String t = DBUtil.getValueFromSQL("SELECT to_regclass('giveaway_regeln')::text", String.class);
+		assertEquals("giveaway_regeln", t);
 	}
 
 	// ------------------------------------------------------------ Beitreten

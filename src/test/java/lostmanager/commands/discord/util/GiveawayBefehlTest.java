@@ -212,6 +212,15 @@ class GiveawayBefehlTest {
 	}
 
 	@Test
+	void kuerzenZerbrichtKeineErwaehnung() {
+		String s = "Text " + "<@&9200000000000000901>, ".repeat(100);
+		String k = giveaway.kuerzen(s, 2000);
+		assertTrue(k.length() <= 2000);
+		String ohneEnde = k.substring(0, k.length() - 1);
+		assertTrue(ohneEnde.endsWith(",") || ohneEnde.endsWith(">"), "endet an einer Grenze: …" + ohneEnde.substring(ohneEnde.length() - 30));
+	}
+
+	@Test
 	void kuerzen() {
 		assertEquals("abc", giveaway.kuerzen("abc", 100));
 		String lang = "x".repeat(150);
