@@ -800,29 +800,6 @@ class GiveawayRegelnTest {
 		assertEquals(0L, n, "nicht angelegt");
 	}
 
-	// --------------------------------------------------------------- setprize
-
-	@Test
-	void setprize() {
-		Giveaway g = neu(1);
-		Antwort fremd = befehl("setprize", FREMD, "giveaway_id", g.getId(), "prize", "Neu");
-		assertTrue(fremd.text.contains("Keine Berechtigung"));
-		assertTrue(befehl("setprize", HOST, "giveaway_id", g.getId(), "prize", "   ").text.contains("nicht leer"));
-		assertTrue(befehl("setprize", HOST, "giveaway_id", g.getId(), "prize", "x".repeat(201)).text.contains("200"));
-		assertTrue(befehl("setprize", HOST, "giveaway_id", g.getId(), "prize", " Testpreis ").text.contains("bereits"));
-		Antwort ok = befehl("setprize", HOST, "giveaway_id", g.getId(), "prize", "@everyone 1000 Gems");
-		assertTrue(ok.text.startsWith("✅ Preis geändert"), ok.text);
-		assertTrue(ok.pings.isEmpty());
-		assertEquals(Boolean.TRUE, ok.ephemeral);
-		assertEquals("@everyone 1000 Gems", Giveaway.getById(g.getId()).getPrize());
-		assertTrue(befehl("setprize", ADMIN, "giveaway_id", g.getId(), "prize", "Admin-Preis").text.startsWith("✅"));
-		assertTrue(befehl("setprize", HOST, "giveaway_id", 999999999L, "prize", "A").text.contains("nicht gefunden"));
-		g.end(null);
-		assertTrue(befehl("setprize", HOST, "giveaway_id", g.getId(), "prize", "Zu spät").text.contains("beendet"));
-		assertFalse(Giveaway.getById(g.getId()).setPrize("auch nicht direkt"), "UPDATE nur bei laufenden");
-		assertEquals("Admin-Preis", Giveaway.getById(g.getId()).getPrize());
-	}
-
 	// ------------------------------------------------------------ Teilnehmerliste / Autocomplete
 
 	@Test
@@ -891,8 +868,8 @@ class GiveawayRegelnTest {
 
 	@Test
 	void pingWinnersErlaubtNurDieGewinner() {
-		Giveaway g = neu(1);
-		g.setPrize("<@&" + R_VIP + "> Nitro");
+		Giveaway g = Giveaway.create("<@&" + R_VIP + "> Nitro", 1, HOST, KANAL,
+				Timestamp.from(Instant.now().plusSeconds(3600)));
 		eintragen(g, A);
 		giveaway.rollAndEndGiveaway(g.getId(), jda);
 		assertEquals(1, kanal.size());

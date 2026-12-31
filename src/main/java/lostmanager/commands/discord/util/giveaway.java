@@ -273,7 +273,6 @@ public class giveaway extends ListenerAdapter {
             case "reroll" -> handleReroll(event);
             case "addparticipant" -> handleAddParticipant(event);
             case "removeparticipant" -> handleRemoveParticipant(event);
-            case "setprize" -> handleSetPrize(event);
             case "block" -> handleBlock(event);
             case "unblock" -> handleUnblock(event);
             case "restrict" -> handleRestrict(event);
@@ -798,59 +797,6 @@ public class giveaway extends ListenerAdapter {
         }
 
         event.replyEmbeds(eb.build()).queue();
-    }
-
-    // ─── Preis ändern ────────────────────────────────────────────────
-
-    private void handleSetPrize(SlashCommandInteractionEvent event) {
-        long giveawayId = event.getOption("giveaway_id").getAsLong();
-        Giveaway giveaway = Giveaway.getById(giveawayId);
-
-        if (giveaway == null) {
-            event.reply("❌ Giveaway mit ID `" + giveawayId + "` nicht gefunden.").setEphemeral(true).queue();
-            return;
-        }
-
-        if (!darfGiveawayAendern(event, giveaway)) {
-            event.reply("❌ Keine Berechtigung! Das kann nur der Host dieses Giveaways oder ein Admin.")
-                    .setEphemeral(true).queue();
-            return;
-        }
-
-        if (giveaway.isEnded()) {
-            event.reply("❌ Dieses Giveaway ist bereits beendet, der Preis lässt sich nicht mehr ändern.")
-                    .setEphemeral(true).queue();
-            return;
-        }
-
-        String neu = event.getOption("prize").getAsString().trim();
-        if (neu.isEmpty()) {
-            event.reply("❌ Der Preis darf nicht leer sein.").setEphemeral(true).queue();
-            return;
-        }
-        if (neu.length() > 200) {
-            // wie bei create: der Preis ist der Embed-Titel (Discord: höchstens 256 Zeichen)
-            event.reply("❌ Der Preis darf höchstens 200 Zeichen lang sein.").setEphemeral(true).queue();
-            return;
-        }
-        String alt = giveaway.getPrize();
-        if (neu.equals(alt)) {
-            event.reply("Der Preis lautet bereits **" + alt + "**.").setEphemeral(true)
-                    .setAllowedMentions(KEINE_PINGS).queue();
-            return;
-        }
-
-        if (!giveaway.setPrize(neu)) {
-            event.reply("❌ Fehler beim Speichern des neuen Preises (evtl. ist das Giveaway gerade beendet worden).")
-                    .setEphemeral(true).queue();
-            return;
-        }
-
-        // Der Preis ist der Titel der Giveaway-Nachricht.
-        editGiveawayMessage(giveaway, event.getJDA(), null);
-
-        event.reply("✅ Preis geändert: **" + alt + "** → **" + neu + "**").setEphemeral(true)
-                .setAllowedMentions(KEINE_PINGS).queue();
     }
 
     // ─── Teilnahmeregeln: block / unblock / restrict / unrestrict ────
@@ -1399,10 +1345,6 @@ public class giveaway extends ListenerAdapter {
                         new SubcommandData("setduration", "Aendert das Ende eines laufenden Giveaways (neue Dauer ab JETZT gerechnet)")
                                 .addOption(OptionType.INTEGER, "giveaway_id", "Die ID des Giveaways", true)
                                 .addOption(OptionType.STRING, "duration", "Neue Restdauer ab jetzt (z.B. 30m, 2h, 5d)", true),
-                        new SubcommandData("setprize", "Ändert den Preis (Titel) eines laufenden Giveaways")
-                                .addOption(OptionType.INTEGER, "giveaway_id", "Die ID des Giveaways", true)
-                                .addOptions(new OptionData(OptionType.STRING, "prize", "Neuer Preis / Titel", true)
-                                        .setMaxLength(200)),
                         new SubcommandData("participants", "Zeige die Teilnehmer eines Giveaways")
                                 .addOption(OptionType.INTEGER, "giveaway_id", "Die ID des Giveaways", true),
                         new SubcommandData("list", "Liste alle Giveaways auf")
@@ -1729,7 +1671,7 @@ public class giveaway extends ListenerAdapter {
             String mentions = winnerIds.stream()
                     .map(wid -> "<@" + wid + ">")
                     .collect(Collectors.joining(", "));
-            // Gepingt werden genau die Gewinner – nicht, was im (per setprize änderbaren) Preis steht.
+            // Gepingt werden genau die Gewinner – nicht, was im Preis steht.
             String[] nurGewinner = winnerIds.toArray(String[]::new);
             if(winnerIds.size() == 1) {
                 channel.sendMessage("🎉 Herzlichen Glückwunsch " + mentions

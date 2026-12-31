@@ -21,7 +21,7 @@ import net.dv8tion.jda.api.interactions.commands.build.OptionData;
 import net.dv8tion.jda.api.interactions.commands.build.SlashCommandData;
 import net.dv8tion.jda.api.interactions.commands.build.SubcommandData;
 
-/** Befehlsdefinition und reine Hilfen von /giveaway (setprize, block, unblock, restrict, unrestrict). */
+/** Befehlsdefinition und reine Hilfen von /giveaway (block, unblock, restrict, unrestrict). */
 class GiveawayBefehlTest {
 
 	@Test
@@ -47,15 +47,13 @@ class GiveawayBefehlTest {
 			}
 		}
 		assertTrue(namen.containsAll(Set.of("create", "end", "setwinners", "setduration", "participants", "list", "reroll",
-				"addparticipant", "removeparticipant", "setprize", "block", "unblock", "restrict", "unrestrict")));
+				"addparticipant", "removeparticipant", "block", "unblock", "restrict", "unrestrict")));
 	}
 
 	@Test
 	void neueOptionenWieBeschrieben() {
 		SlashCommandData b = giveaway.befehl();
 		assertOption(b, "create", "rolle", OptionType.ROLE, false);
-		assertOption(b, "setprize", "prize", OptionType.STRING, true);
-		assertEquals(200, finde(b, "setprize", "prize").getMaxLength());
 		assertOption(b, "block", "nutzer", OptionType.USER, false);
 		assertOption(b, "block", "rolle", OptionType.ROLE, false);
 		assertOption(b, "unblock", "eintrag", OptionType.STRING, true);
