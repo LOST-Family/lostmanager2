@@ -232,6 +232,9 @@ public class Connection {
 		// DM ab Kickpunkt-Schwelle (Spalte mit Vorgabe 0 = aus, zwei neue Tabellen)
 		migrations = java.util.stream.Stream.concat(java.util.Arrays.stream(migrations),
 				java.util.Arrays.stream(lostmanager.util.KickpunktSchwelle.MIGRATIONEN)).toArray(String[]::new);
+		// Teilnahmeregeln der Giveaways (Sperren, Erlaubt-Liste), seit 31.12.2026
+		migrations = java.util.stream.Stream.concat(java.util.Arrays.stream(migrations),
+				java.util.Arrays.stream(lostmanager.datawrapper.GiveawayRegel.MIGRATIONEN)).toArray(String[]::new);
 
 		try (java.sql.Connection conn = DriverManager.getConnection(url, user, password);
 				Statement stmt = conn.createStatement()) {

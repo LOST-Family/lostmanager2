@@ -781,38 +781,8 @@ public class Bot extends ListenerAdapter {
 													.addOption(OptionType.STRING, "saison",
 															"Saison, z. B. 2026-09 (Standard: die neueste)", false)),
 
-							Commands.slash("giveaway", "Giveaway-System")
-									.addSubcommands(
-											new SubcommandData("create", "Erstelle ein neues Giveaway")
-													.addOption(OptionType.STRING, "duration", "Dauer (z.B. 30m, 2h, 5d)", true)
-													.addOption(OptionType.INTEGER, "winners", "Anzahl der Gewinner", true)
-													// Embed-Titel höchstens 256 Zeichen; länger warf erst NACH dem Anlegen (Review 09.12.2026)
-													.addOptions(new OptionData(OptionType.STRING, "prize", "Preis / Titel des Giveaways", true)
-															.setMaxLength(200)),
-											new SubcommandData("end", "Beende ein Giveaway")
-													.addOption(OptionType.INTEGER, "giveaway_id", "Die ID des Giveaways", true),
-											new SubcommandData("setwinners", "Aendert die Gewinneranzahl eines laufenden Giveaways")
-													.addOption(OptionType.INTEGER, "giveaway_id", "Die ID des Giveaways", true)
-													.addOption(OptionType.INTEGER, "winners", "Neue Anzahl der Gewinner", true),
-											new SubcommandData("setduration", "Aendert das Ende eines laufenden Giveaways (neue Dauer ab JETZT gerechnet)")
-													.addOption(OptionType.INTEGER, "giveaway_id", "Die ID des Giveaways", true)
-													.addOption(OptionType.STRING, "duration", "Neue Restdauer ab jetzt (z.B. 30m, 2h, 5d)", true),
-											new SubcommandData("participants", "Zeige die Teilnehmer eines Giveaways")
-													.addOption(OptionType.INTEGER, "giveaway_id", "Die ID des Giveaways", true),
-											new SubcommandData("list", "Liste alle Giveaways auf")
-													.addOptions(new OptionData(OptionType.STRING, "type", "Filter nach Status", false)
-															.addChoice("Aktiv", "Active")
-															.addChoice("Beendet", "Inactive")),
-											new SubcommandData("reroll", "Lost ein neues Set an Gewinnern aus, auch wenn es beendet ist")
-													.addOption(OptionType.INTEGER, "giveaway_id", "Die ID des Giveaways", true)
-													.addOption(OptionType.STRING, "who", "Gewinner, der ersetzt werden soll", false, true),
-											new SubcommandData("addparticipant", "Fügt einen Teilnehmer manuell hinzu")
-													.addOption(OptionType.INTEGER, "giveaway_id", "Die ID des Giveaways", true)
-													.addOption(OptionType.USER, "who", "Der Discord User, der hinzugefügt werden soll", true),
-											new SubcommandData("removeparticipant", "Entfernt einen Teilnehmer manuell")
-													.addOption(OptionType.INTEGER, "giveaway_id", "Die ID des Giveaways", true)
-													.addOption(OptionType.STRING, "who", "Der Teilnehmer, der entfernt werden soll", true, true)
-											)
+							// Definition samt Teilnahmeregeln in giveaway.befehl() (dort geprüft: <= 25 Unterbefehle)
+							lostmanager.commands.discord.util.giveaway.befehl()
 
 					, ApiRegistry.buildSlashCommand()).queue();
 		}

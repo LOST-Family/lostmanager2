@@ -14,7 +14,7 @@ import lostmanager.util.Tuple;
 public class Giveaway {
 
     private final long id;
-    private final String prize;
+    private String prize;
     private int winnerCount;
     private final String hostDiscordId;
     private final String channelId;
@@ -196,6 +196,24 @@ public class Giveaway {
             return false;
         }
         this.endTime = neueEndzeit;
+        return true;
+    }
+
+    /**
+     * Ändert den Preis eines noch laufenden Giveaways ({@code /giveaway setprize}, Wunsch Keksi
+     * 31.12.2026). Wie bei {@link #setEndTime}: {@code is_ended = FALSE} im UPDATE, damit ein
+     * gerade beendetes Giveaway seinen Preis nicht mehr wechselt.
+     *
+     * @return true, wenn die Datenbank die Aenderung uebernommen hat
+     */
+    public boolean setPrize(String neuerPreis) {
+        var result = DBUtil.executeUpdate(
+            "UPDATE giveaways SET prize = ? WHERE id = ? AND is_ended = FALSE", neuerPreis, id);
+        if (result == null || result.getSecond() == null || result.getSecond() < 1) {
+            System.err.println("Giveaway.setPrize: Update fuer Giveaway " + id + " fehlgeschlagen.");
+            return false;
+        }
+        this.prize = neuerPreis;
         return true;
     }
 
