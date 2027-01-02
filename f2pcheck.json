@@ -4,7 +4,7 @@
                 "name": "Bauhütten",
                 "CasesStrict": [{
                     "name": "Hat 4 oder mehr Bauhütten",
-                    "NurClans": ["2LU2V2LPU"],
+                    "NurClans": [],
                     "Bis": "2027-02-28",
                     "IfMoreThan": {
                         "type": "count",
@@ -22,7 +22,7 @@
                 "name": "Bauhütten",
                 "CasesStrict": [{
                     "name": "Hat 5 oder mehr Bauhütten",
-                    "NurClans": ["2LU2V2LPU"],
+                    "NurClans": [],
                     "Bis": "2027-03-29",
                     "IfMoreThan": {
                         "type": "count",
@@ -39,7 +39,7 @@
                 {
             "Ergebnis": "nutzt einen zu alten Account für das F2P 2027 Projekt",
             "Cases": {
-                "name": "Dekos 2012",
+                "name": "Decos",
                 "CasesStrict": [
                     {"name": "Hat 'Builder Statue (May 2017)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Builder Statue (May 2017)", "id": "18000046"}]}},
                     {"name": "Hat 'Original Snowman (Dec. 2018)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Original Snowman (Dec. 2018)", "id": "18000054"}]}},
@@ -73,7 +73,15 @@
                     {"name": "Hat 'Triumphant Trophy (May 2024)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Triumphant Trophy (May 2024)", "id": "18000134"}]}},
                     {"name": "Hat 'Victory Milk (May 2024) (EP)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Victory Milk (May 2024) (EP)", "id": "18000136"}]}},
                     {"name": "Hat 'Dragon Totem (Jun. 2024)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Dragon Totem (Jun. 2024)", "id": "18000139"}]}},
-                    {"name": "Hat 'Cactus Guy (Jun. 2024) (EP)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Cactus Guy (Jun. 2024) (EP)", "id": "18000137"}]}},
+                    {"name": "Hat 'Cactus Guy (Jun. 2024) (EP)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Cactus Guy (Jun. 2024) (EP)", "id": "18000137"}]}}
+                ]
+            }
+        },
+        {
+            "Ergebnis": "nutzt einen zu alten Account für das F2P 2027 Projekt",
+            "Cases": {
+                "name": "Decos",
+                "CasesStrict": [
                     {"name": "Hat 'Goblin High Dive (Jul 2024)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Goblin High Dive (Jul 2024)", "id": "18000152"}]}},
                     {"name": "Hat 'Foot Tribute (Jul. 2024)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Foot Tribute (Jul. 2024)", "id": "18000153"}]}},
                     {"name": "Hat 'Champion's Flame (Jul. 2024)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Champion's Flame (Jul. 2024)", "id": "18000151"}]}},
@@ -108,7 +116,15 @@
                     {"name": "Hat 'Sketch Summoner (Sep. 2025) (EP)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Sketch Summoner (Sep. 2025) (EP)", "id": "18000181"}]}},
                     {"name": "Hat 'Cosmic Lantern (Oct. 2025)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Cosmic Lantern (Oct. 2025)", "id": "18000186"}]}},
                     {"name": "Hat 'Cursed Tome (Oct. 2025)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Cursed Tome (Oct. 2025)", "id": "18000191"}]}},
-                    {"name": "Hat 'Festival Lantern (Oct. 2025)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Festival Lantern (Oct. 2025)", "id": "18000161"}]}},
+                    {"name": "Hat 'Festival Lantern (Oct. 2025)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Festival Lantern (Oct. 2025)", "id": "18000161"}]}}
+                ]
+            }
+        },
+        {
+            "Ergebnis": "nutzt einen zu alten Account für das F2P 2027 Projekt",
+            "Cases": {
+                "name": "Decos",
+                "CasesStrict": [
                     {"name": "Hat 'Fortune Printer (Nov. 2025)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Fortune Printer (Nov. 2025)", "id": "18000189"}]}},
                     {"name": "Hat 'Eagle Monument (Nov. 2025)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Eagle Monument (Nov. 2025)", "id": "18000192"}]}},
                     {"name": "Hat 'Crafted Statue (Nov. 2025)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Crafted Statue (Nov. 2025)", "id": "18000200"}]}},
@@ -140,7 +156,15 @@
                     {"name": "Hat 'War Chief (Jun. 2026)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "War Chief (Jun. 2026)", "id": "18000228"}]}},
                     {"name": "Hat 'Loyal Chief (Jun. 2026)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Loyal Chief (Jun. 2026)", "id": "18000231"}]}},
                     {"name": "Hat 'Barbarian Fury (Jun. 2026)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Barbarian Fury (Jun. 2026)", "id": "18000216"}]}},
-                    {"name": "Hat 'Meteor Crown (Jun. 2026)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Meteor Crown (Jun. 2026)", "id": "18000213"}]}},
+                    {"name": "Hat 'Meteor Crown (Jun. 2026)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Meteor Crown (Jun. 2026)", "id": "18000213"}]}}
+                ]
+            }
+        },
+        {
+            "Ergebnis": "nutzt einen zu alten Account für das F2P 2027 Projekt",
+            "Cases": {
+                "name": "Decos",
+                "CasesStrict": [
                     {"name": "Hat 'Kingly Helmet (Jul. 2026)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Kingly Helmet (Jul. 2026)", "id": "18000230"}]}},
                     {"name": "Hat 'Medusa's Masterpiece (Jul. 2026)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Medusa's Masterpiece (Jul. 2026)", "id": "18000221"}]}},
                     {"name": "Hat 'Immortal Monument (Jul. 2026)'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Immortal Monument (Jul. 2026)", "id": "18000235"}]}},
@@ -199,7 +223,15 @@
                     {"name": "Hat '2020 Clashmas Tree'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "2020 Clashmas Tree", "id": "8000082"}]}},
                     {"name": "Hat '2021 Lucky Shrub'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "2021 Lucky Shrub", "id": "8000083"}]}},
                     {"name": "Hat '2021 Anniversary Cake'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "2021 Anniversary Cake", "id": "8000084"}]}},
-                    {"name": "Hat '2021 Friendly Flower'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "2021 Friendly Flower", "id": "8000085"}]}},
+                    {"name": "Hat '2021 Friendly Flower'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "2021 Friendly Flower", "id": "8000085"}]}}
+                ]
+            }
+        },
+        {
+            "Ergebnis": "nutzt einen zu alten Account für das F2P 2027 Projekt",
+            "Cases": {
+                "name": "Hindernisse",
+                "CasesStrict": [
                     {"name": "Hat '2021 Clashmas Tree'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "2021 Clashmas Tree", "id": "8000086"}]}},
                     {"name": "Hat '2022 Anniversary Cake'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "2022 Anniversary Cake", "id": "8000087"}]}},
                     {"name": "Hat '2022 Trick or Treat?'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "2022 Trick or Treat?", "id": "8000088"}]}},
@@ -258,7 +290,15 @@
                     {"name": "Hat 'LNY 2024 Sign'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "LNY 2024 Sign", "id": "82000115"}]}},
                     {"name": "Hat 'LNY 2024 Walls'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "LNY 2024 Walls", "id": "82000116"}]}},
                     {"name": "Hat 'LNY 2024 Ground'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "LNY 2024 Ground", "id": "82000117"}]}},
-                    {"name": "Hat 'Football Roof'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Football Roof", "id": "82000120"}]}},
+                    {"name": "Hat 'Football Roof'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Football Roof", "id": "82000120"}]}}
+                ]
+            }
+        },
+        {
+            "Ergebnis": "nutzt einen zu alten Account für das F2P 2027 Projekt",
+            "Cases": {
+                "name": "Clan Stadt",
+                "CasesStrict": [
                     {"name": "Hat 'Football Decoration'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Football Decoration", "id": "82000121"}]}},
                     {"name": "Hat 'Football Walls' ", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Football Walls", "id": "82000122"}]}},
                     {"name": "Hat 'Football Ground'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Football Ground", "id": "82000123"}]}},
@@ -282,12 +322,20 @@
                     {"name": "Hat 'Clash-A-Rama Ground'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Clash-A-Rama Ground", "id": "82000145"}]}},
                     {"name": "Hat 'Cosmic Rock Ground'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Cosmic Rock Ground", "id": "82000146"}]}},
                     {"name": "Hat 'Cosmic Rock Walls'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Cosmic Rock Walls", "id": "82000147"}]}},
-                    {"name": "Hat 'Frost Age Barrel'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Frost Age Barrel", "id": "82000148"}]}},
+                    {"name": "Hat 'Frost Age Barrel'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Frost Age Barrel", "id": "82000148"}]}}
+                ]
+            }
+        },
+        {
+            "Ergebnis": "nutzt einen zu alten Account für das F2P 2027 Projekt",
+            "Cases": {
+                "name": "Clan Stadt",
+                "CasesStrict": [
                     {"name": "Hat 'Frost Age Roof'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Frost Age Roof", "id": "82000149"}]}},
                     {"name": "Hat 'LNY 2026 Ground' ", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "LNY 2026 Ground", "id": "82000150"}]}},
                     {"name": "Hat 'LNY 2026 Walls'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "LNY 2026 Walls", "id": "82000151"}]}},
-                    {"name": "Hat 'LNY 2026 Walls'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "LNY 2026 Walls", "id": "82000152"}]}},
-                    {"name": "Hat 'LNY 2026 Walls'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "LNY 2026 Walls", "id": "82000153"}]}},
+                    {"name": "Hat 'LNY 2026 Deco'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "LNY 2026 Deco", "id": "82000152"}]}},
+                    {"name": "Hat 'LNY 2026 Floor'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "LNY 2026 Floor", "id": "82000153"}]}},
                     {"name": "Hat 'Anime Fury Ground'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Anime Fury Ground", "id": "82000154"}]}},
                     {"name": "Hat 'Anime Fury Walls'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Anime Fury Walls", "id": "82000155"}]}},
                     {"name": "Hat 'Anime Fury Deco'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Anime Fury Deco", "id": "82000156"}]}},
