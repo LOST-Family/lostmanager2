@@ -347,11 +347,7 @@
                     {"name": "Hat 'Portal Panic Deco'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Portal Panic Deco", "id": "82000162"}]}},
                     {"name": "Hat 'WWE 2026 Walls'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "WWE 2026 Walls", "id": "82000163"}]}},
                     {"name": "Hat 'WWE 2026 Ground' ", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "WWE 2026 Ground", "id": "82000164"}]}},
-                    {"name": "Hat 'Portal Panic Roof'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Portal Panic Roof", "id": "82000165"}]}},
-                    {"name": "Hat 'Winterhunt Deco'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Winterhunt Deco", "id": "82000166"}]}},
-                    {"name": "Hat 'Winterhunt Roof'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Winterhunt Roof", "id": "82000167"}]}},
-                    {"name": "Hat 'LNY 2027 Walls'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "LNY 2027 Walls", "id": "82000168"}]}},
-                    {"name": "Hat 'LNY 2027 Ground'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "LNY 2027 Ground", "id": "82000169"}]}}
+                    {"name": "Hat 'Portal Panic Roof'", "NurClans": ["2G2LV0UVG"], "IfMoreThan": {"type": "quantity", "allowed": 0, "elements": [{"type": "element", "name": "Portal Panic Roof", "id": "82000165"}]}}
                 ]
             }
         }
