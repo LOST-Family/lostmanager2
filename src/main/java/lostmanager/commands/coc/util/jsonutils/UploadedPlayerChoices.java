@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 import lostmanager.datawrapper.Player;
 import lostmanager.dbutil.Connection;
@@ -35,13 +36,13 @@ final class UploadedPlayerChoices {
 	/** Discord's limit for the visible text of a choice. */
 	static final int MAX_NAME_LENGTH = 100;
 
-	record Entry(String tag, String name, String clanName) {
+	record Entry(String tag, String name, String clanName, String clanTag) {
 	}
 
-	private static final String SQL = "SELECT u.tag, p.name, "
-			+ "(SELECT c.name FROM clan_members m JOIN clans c ON c.tag = m.clan_tag "
-			+ "WHERE m.player_tag = u.tag LIMIT 1) AS clan_name "
-			+ "FROM (SELECT DISTINCT tag FROM userjsons) u LEFT JOIN players p ON p.coc_tag = u.tag ORDER BY u.tag";
+	private static final String SQL = "SELECT u.tag, p.name, k.clan_name, k.clan_tag "
+			+ "FROM (SELECT DISTINCT tag FROM userjsons) u LEFT JOIN players p ON p.coc_tag = u.tag "
+			+ "LEFT JOIN LATERAL (SELECT c.name AS clan_name, c.tag AS clan_tag FROM clan_members m "
+			+ "JOIN clans c ON c.tag = m.clan_tag WHERE m.player_tag = u.tag LIMIT 1) k ON true ORDER BY u.tag";
 
 	/** Names of players the database does not know, tag -> name from the API. */
 	private static final Map<String, String> API_NAMES = new ConcurrentHashMap<>();
@@ -61,7 +62,7 @@ final class UploadedPlayerChoices {
 		try (PreparedStatement pstmt = Connection.getConnection().prepareStatement(SQL);
 				ResultSet rs = pstmt.executeQuery()) {
 			while (rs.next()) {
-				entries.add(new Entry(rs.getString(1), rs.getString(2), rs.getString(3)));
+				entries.add(new Entry(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)));
 			}
 		} catch (SQLException e) {
 			System.err.println("UploadedPlayerChoices.load failed: " + e.getMessage());
@@ -72,6 +73,11 @@ final class UploadedPlayerChoices {
 	/** The choices for a privileged user: all uploads, filtered by what was typed. */
 	static List<Command.Choice> forAll(String input) {
 		return choices(load(), input, UploadedPlayerChoices::cachedApiName);
+	}
+
+	/** The choices for everyone else: only the uploads the filter lets through (see {@link PlayerAccess}). */
+	static List<Command.Choice> forSome(String input, Predicate<Entry> allowed) {
+		return choices(load().stream().filter(allowed).toList(), input, UploadedPlayerChoices::cachedApiName);
 	}
 
 	/**

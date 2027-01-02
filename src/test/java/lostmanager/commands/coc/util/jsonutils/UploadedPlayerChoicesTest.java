@@ -29,15 +29,15 @@ class UploadedPlayerChoicesTest {
 
 	@Test
 	void textMitNameTagUndClan() {
-		List<Entry> e = List.of(new Entry("#AAA", "Anna", "LOST 1"), new Entry("#BBB", "Bert", null),
-				new Entry("#CCC", "Cleo", ""));
+		List<Entry> e = List.of(new Entry("#AAA", "Anna", "LOST 1", null), new Entry("#BBB", "Bert", null, null),
+				new Entry("#CCC", "Cleo", "", null));
 		assertEquals(List.of("Anna (#AAA) - LOST 1", "Bert (#BBB)", "Cleo (#CCC)"),
 				namen(UploadedPlayerChoices.choices(e, "", t -> null)));
 	}
 
 	@Test
 	void ohneNameStehtDerTagUndNieNull() {
-		List<Entry> e = List.of(new Entry("#AAA", null, "LOST 1"), new Entry("#BBB", " ", null));
+		List<Entry> e = List.of(new Entry("#AAA", null, "LOST 1", null), new Entry("#BBB", " ", null, null));
 		List<String> n = namen(UploadedPlayerChoices.choices(e, "", t -> null));
 		assertEquals(List.of("#AAA - LOST 1", "#BBB"), n);
 		assertEquals(List.of("#AAA - LOST 1", "#BBB"), namen(UploadedPlayerChoices.choices(e, "", null)));
@@ -47,7 +47,7 @@ class UploadedPlayerChoicesTest {
 	@Test
 	void ersatznameWirdNurOhneDatenbanknameGefragt() {
 		List<String> gefragt = new ArrayList<>();
-		List<Entry> e = List.of(new Entry("#AAA", "Anna", null), new Entry("#BBB", null, null));
+		List<Entry> e = List.of(new Entry("#AAA", "Anna", null, null), new Entry("#BBB", null, null, null));
 		List<String> n = namen(UploadedPlayerChoices.choices(e, "", t -> {
 			gefragt.add(t);
 			return "AusDerApi";
@@ -58,8 +58,8 @@ class UploadedPlayerChoicesTest {
 
 	@Test
 	void filterTextEnthaeltOderTagBeginntOhneGrossKlein() {
-		List<Entry> e = List.of(new Entry("#AAA", "Anna", "LOST 1"), new Entry("#ABB", "Bert", "Lost 2"),
-				new Entry("#CCC", "Cleo", null));
+		List<Entry> e = List.of(new Entry("#AAA", "Anna", "LOST 1", null), new Entry("#ABB", "Bert", "Lost 2", null),
+				new Entry("#CCC", "Cleo", null, null));
 		assertEquals(List.of("Anna (#AAA) - LOST 1"), namen(UploadedPlayerChoices.choices(e, "ANN", t -> null)));
 		assertEquals(List.of("Anna (#AAA) - LOST 1", "Bert (#ABB) - Lost 2"),
 				namen(UploadedPlayerChoices.choices(e, "lost", t -> null)));
@@ -74,7 +74,7 @@ class UploadedPlayerChoicesTest {
 	void hoechstens25UndWertIstDerTag() {
 		List<Entry> e = new ArrayList<>();
 		for (int i = 0; i < 60; i++) {
-			e.add(new Entry("#T" + String.format("%02d", i), "Spieler" + i, null));
+			e.add(new Entry("#T" + String.format("%02d", i), "Spieler" + i, null, null));
 		}
 		List<Command.Choice> c = UploadedPlayerChoices.choices(e, "", t -> null);
 		assertEquals(25, c.size());
@@ -88,9 +88,9 @@ class UploadedPlayerChoicesTest {
 	@Test
 	void ueberlangerTextWirdGekapptUndLeereTagsFallenWeg() {
 		List<Entry> e = new ArrayList<>();
-		e.add(new Entry("#AAA", "x".repeat(150), "Clan"));
-		e.add(new Entry(null, "Niemand", null));
-		e.add(new Entry(" ", "Niemand", null));
+		e.add(new Entry("#AAA", "x".repeat(150), "Clan", null));
+		e.add(new Entry(null, "Niemand", null, null));
+		e.add(new Entry(" ", "Niemand", null, null));
 		List<Command.Choice> c = UploadedPlayerChoices.choices(e, "", t -> null);
 		assertEquals(1, c.size());
 		assertEquals(100, c.get(0).getName().length());

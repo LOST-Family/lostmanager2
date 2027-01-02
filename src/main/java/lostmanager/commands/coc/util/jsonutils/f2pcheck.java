@@ -13,8 +13,6 @@ import org.json.JSONObject;
 import lostmanager.datawrapper.Clan;
 import lostmanager.datawrapper.Player;
 import lostmanager.datawrapper.User;
-import lostmanager.dbutil.DBManager;
-import lostmanager.dbutil.DBUtil;
 import lostmanager.util.MessageUtil;
 import net.dv8tion.jda.api.events.interaction.command.CommandAutoCompleteInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
@@ -47,7 +45,7 @@ public class f2pcheck extends ListenerAdapter {
             String playerTag = playerOption.getAsString();
             User userExecuted = new User(event.getUser().getId());
 
-            if (!canAccessPlayer(userExecuted, playerTag)) {
+            if (!PlayerAccess.canAccess(userExecuted, playerTag)) {
                 event.getHook()
                         .editOriginalEmbeds(MessageUtil.buildEmbed(title,
                                 "Du hast keine Berechtigung, die Daten dieses Spielers anzusehen.",
@@ -155,133 +153,12 @@ public class f2pcheck extends ListenerAdapter {
                 User userExecuted = new User(event.getUser().getId());
 
                 // Get available players based on permissions
-                List<Command.Choice> choices = getAvailablePlayers(userExecuted, input);
+                List<Command.Choice> choices = PlayerAccess.choices(userExecuted, input);
 
                 event.replyChoices(choices).queue(_ -> {
                 }, error -> System.err.println("Error replying to autocomplete: " + error.getMessage()));
             }
         }, "F2PCheckAutocomplete-" + event.getUser().getId()).start();
-    }
-
-    /**
-     * Check if a user can access a specific player's data
-     */
-    private boolean canAccessPlayer(User user, String playerTag) {
-        // Check if user is at least coleader in any clan
-
-        if (user.getUserID().equals("362260317071343630")) {
-            return true;
-        }
-
-        boolean hasPermission = false;
-        for (String clantag : DBManager.getAllClans()) {
-            Player.RoleType role = user.getClanRoles().get(clantag);
-            if (role == Player.RoleType.ADMIN || role == Player.RoleType.LEADER || role == Player.RoleType.COLEADER) {
-                hasPermission = true;
-                break;
-            }
-        }
-
-        if (hasPermission) {
-            // Can see all players
-            return true;
-        }
-
-        // Check if player is linked to this user
-        ArrayList<Player> linkedAccounts = user.getAllLinkedAccounts();
-        for (Player player : linkedAccounts) {
-            if (player.getTag().equals(playerTag)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Get list of available players for autocomplete based on permissions
-     */
-    @SuppressWarnings("null")
-    private List<Command.Choice> getAvailablePlayers(User user, String input) {
-        List<Command.Choice> choices = new ArrayList<>();
-
-        // Check if user is at least coleader in any clan
-        boolean hasPermission = false;
-        for (String clantag : DBManager.getAllClans()) {
-            Player.RoleType role = user.getClanRoles().get(clantag);
-            if (role == Player.RoleType.ADMIN || role == Player.RoleType.LEADER || role == Player.RoleType.COLEADER) {
-                hasPermission = true;
-                break;
-            }
-        }
-
-        if (user.getUserID().equals("362260317071343630")) {
-            hasPermission = true;
-        }
-
-        if (hasPermission) {
-            // All players with uploaded JSONs, in one query (see UploadedPlayerChoices)
-            choices.addAll(UploadedPlayerChoices.forAll(input));
-        } else {
-            // Get only linked accounts with uploaded JSONs
-            ArrayList<Player> linkedAccounts = user.getAllLinkedAccounts();
-            String inputLower = input.toLowerCase();
-
-            for (Player player : linkedAccounts) {
-                String tag = player.getTag();
-                // Check if this player has any JSON uploaded
-                String sql = "SELECT COUNT(*) FROM userjsons WHERE tag = ?";
-                Long count = DBUtil.getValueFromSQL(sql, Long.class, tag);
-                String playerName = resolveName(player);
-
-                if (count != null && count > 0) {
-                    // Filter by input
-                    if (tag.toLowerCase().contains(inputLower)
-                            || (playerName != null && playerName.toLowerCase().contains(inputLower))) {
-                        String displayName = buildDisplayName(player, tag);
-                        choices.add(new Command.Choice(displayName, tag));
-                        if (choices.size() >= 25)
-                            break;
-                    }
-                }
-            }
-        }
-
-        return choices;
-    }
-
-    /**
-     * Resolves a player's name, preferring the DB name but falling back to the API
-     * name. Players who uploaded a JSON may not be registered in the players table,
-     * in which case the DB name is null. Returns null if neither source has a name.
-     */
-    private String resolveName(Player player) {
-        String name = player.getNameDB();
-        if (name != null && !name.isEmpty()) {
-            return name;
-        }
-        try {
-            String apiName = player.getNameAPI();
-            if (apiName != null && !apiName.isEmpty()) {
-                return apiName;
-            }
-        } catch (Exception ignored) {
-            // API lookup failed (e.g. no JSON available) -> fall through
-        }
-        return null;
-    }
-
-    /**
-     * Builds a display string "Name (Tag)" for autocomplete, avoiding the literal
-     * "null (Tag)" that {@link Player#getInfoStringDB()} produces when the DB name
-     * is missing. Falls back to the API name, and finally to just the tag.
-     */
-    private String buildDisplayName(Player player, String tag) {
-        String name = resolveName(player);
-        if (name != null && !name.isEmpty()) {
-            return name + " (" + tag + ")";
-        }
-        return tag;
     }
 
     @SuppressWarnings("null")
